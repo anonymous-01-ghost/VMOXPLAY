@@ -248,3 +248,17 @@ La primera versión del flujo de CI está guardada en `.github/workflows/android
 - Se añadió ejecución manual (`workflow_dispatch`) al flujo Android CI.
 
 Esta validación aislada **no equivale** a compilar la aplicación Android completa. El entorno actual no dispone de Android SDK ni de una ejecución Gradle del proyecto; GitHub Actions todavía no muestra una ejecución para estos cambios. La compilación Compose, los tests JUnit del proyecto y la generación de APK permanecen pendientes de validación en Android Studio o en una ejecución CI real.
+
+
+## 13. Ajustes y búsqueda local — 2 de diciembre de 2026
+
+Se añadió la pantalla **Ajustes**, accesible desde la navegación inferior, desde el acceso superior de la pantalla de inicio y desde Mi espacio. Incluye:
+
+- Preferencia persistente para reproducción automática del siguiente episodio, preparada para el futuro reproductor.
+- Confirmación antes de borrar favoritos e historial locales.
+- Información de versión y explicación del estado de demostración del catálogo.
+- Persistencia de la preferencia mediante `SharedPreferences`.
+
+También se extrajo la búsqueda a `data/catalog/CatalogSearch.kt`. Ahora busca por título, género, tipo y año, ignora mayúsculas/minúsculas y espacios sobrantes. Se añadieron pruebas unitarias para búsquedas vacías, título, género, tipo y año.
+
+La pantalla de ajustes y la navegación se verificaron por inspección del archivo guardado. La ejecución completa de Gradle, Compose y JUnit sigue pendiente de un resultado de GitHub Actions; todavía no hay una APK verificada.
