@@ -65,16 +65,18 @@ fun HomeScreen() {
     Scaffold(
         containerColor = page,
         bottomBar = {
-            NavigationBar(containerColor = Color(0xFF101521), contentColor = Color.White) {
-                listOf("Inicio", "Buscar", "Favoritos", "Mi espacio", "Ajustes").forEachIndexed { index, label ->
-                    val symbols = listOf("⌂", "⌕", "♡", "◉", "⚙")
-                    NavigationBarItem(
-                        selected = tab == label && opened == null,
-                        onClick = { tab = label; openedId = null },
-                        icon = { Text(symbols[index], fontSize = 22.sp) },
-                        label = { Text(label, fontSize = 10.sp) },
-                        alwaysShowLabel = true
-                    )
+            if (!showDemoPlayer && opened == null) {
+                NavigationBar(containerColor = Color(0xFF101521), contentColor = Color.White) {
+                    listOf("Inicio", "Buscar", "Favoritos", "Mi espacio", "Ajustes").forEachIndexed { index, label ->
+                        val symbols = listOf("⌂", "⌕", "♡", "◉", "⚙")
+                        NavigationBarItem(
+                            selected = tab == label,
+                            onClick = { tab = label; openedId = null },
+                            icon = { Text(symbols[index], fontSize = 22.sp) },
+                            label = { Text(label, fontSize = 10.sp) },
+                            alwaysShowLabel = true
+                        )
+                    }
                 }
             }
         }
