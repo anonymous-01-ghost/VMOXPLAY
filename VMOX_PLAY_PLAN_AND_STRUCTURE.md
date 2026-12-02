@@ -1,6 +1,6 @@
 # VMOX PLAY — Plan de desarrollo y estructura
 
-> Estado: Etapa 1 en desarrollo. UI inicial, búsqueda local, filtros, favoritos e historial implementados; fichas de series con temporadas y episodios de demostración. Compilación y APK aún no validadas.  
+> Estado: Etapa 1 en desarrollo. UI, búsqueda local, filtros, favoritos, historial, ajustes, repositorios desacoplados y pantalla Media3 con clip técnico de demostración implementados. Compilación completa, pruebas CI y APK aún no validadas.  
 > Orden acordado: primero terminar la aplicación Android; después crear la librería independiente y conectarla como dependencia.  
 > Restricción de infraestructura: VMOX PLAY no tendrá backend ni servidores propios para alojar catálogo o vídeo.
 
@@ -31,17 +31,17 @@ La librería no se creará como módulo local de este repositorio durante la pri
 - [ ] Revisar y estabilizar la configuración actual de Gradle, AGP, Kotlin y SDK.
 - [ ] Definir identidad visual, tema, tipografía, colores y componentes reutilizables.
 - [x] Construir pantalla principal y navegación inicial.
-- [ ] Diseñar pantalla de búsqueda y estados: inicial, cargando, sin resultados y error.
+- [x] Implementar pantalla de búsqueda local y estado sin resultados. Pendientes los estados de carga y error para fuentes reales.
 - [x] Diseñar catálogo y secciones de descubrimiento con datos de demostración claramente identificados.
 - [x] Crear ficha inicial de película con datos de demostración.
 - [x] Crear ficha inicial de serie, selector de temporadas y listado de episodios de demostración.
 - [ ] Implementar detalles de contenido: sinopsis, año, duración, géneros y arte gráfico cuando exista información disponible.
-- [ ] Implementar reproductor integrado con Media3 usando un recurso de prueba autorizado.
+- [x] Integrar reproductor Media3 con un clip técnico de demostración atribuido.
 - [ ] Añadir controles, estados de reproducción, orientación y manejo del ciclo de vida.
 - [x] Crear favoritos e historial local persistentes.
-- [ ] Crear ajustes y preferencias.
+- [x] Crear ajustes y guardar preferencias locales.
 - [ ] Añadir estados vacíos, errores, accesibilidad y adaptación a distintos tamaños de pantalla.
-- [ ] Escribir pruebas unitarias y de interfaz para los flujos principales.
+- [x] Escribir pruebas unitarias para filtros, búsqueda y repositorios. Pendiente ejecutarlas y añadir pruebas de interfaz.
 - [ ] Generar APK de prueba y validar instalación, navegación y reproducción de prueba.
 
 **Límite de esta etapa:** no se simulará una búsqueda real de fuentes externas. Hasta que exista VMOX Library, la interfaz utilizará datos locales/de demostración y el reproductor utilizará únicamente recursos de prueba autorizados. La app no debe presentar esos datos como un catálogo real conectado.
