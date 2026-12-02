@@ -40,7 +40,7 @@ private const val DEMO_VIDEO_URL =
     "https://storage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4"
 
 @Composable
-fun DemoPlayerScreen(onBack: () -> Unit) {
+fun DemoPlayerScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var playbackError by remember { mutableStateOf<String?>(null) }
@@ -80,7 +80,7 @@ fun DemoPlayerScreen(onBack: () -> Unit) {
     }
 
     Column(
-        Modifier.fillMaxSize().background(Color(0xFF080B12)).padding(20.dp),
+        modifier.fillMaxSize().background(Color(0xFF080B12)).padding(20.dp),
         verticalArrangement = Arrangement.Top
     ) {
         Button(
