@@ -239,3 +239,12 @@ Se añadió una estructura de demostración independiente para temporadas y epis
 Estos datos siguen siendo ficticios y no representan episodios reales ni enlaces de reproducción. El botón de reproducción continúa deshabilitado hasta incorporar Media3 y un recurso de prueba autorizado.
 
 La primera versión del flujo de CI está guardada en `.github/workflows/android.yml`, y las pruebas unitarias de filtros están en `app/src/test`. La consulta de ejecuciones de GitHub Actions aún no devuelve una ejecución asociada a los commits recientes; por tanto, la compilación y los tests continúan **sin validar**. No se marca la APK como generada.
+
+
+## 12. Revisión técnica complementaria — 2 de diciembre de 2026
+
+- Los modelos, el catálogo local, los filtros y la estructura de temporadas/episodios pasaron una compilación Kotlin aislada y comprobaciones básicas de conteo y filtrado.
+- Los colores ARGB se conservan como valores de 32 bits en `Long` y se convierten a `Int` al crear los objetos `Color` de Compose.
+- Se añadió ejecución manual (`workflow_dispatch`) al flujo Android CI.
+
+Esta validación aislada **no equivale** a compilar la aplicación Android completa. El entorno actual no dispone de Android SDK ni de una ejecución Gradle del proyecto; GitHub Actions todavía no muestra una ejecución para estos cambios. La compilación Compose, los tests JUnit del proyecto y la generación de APK permanecen pendientes de validación en Android Studio o en una ejecución CI real.
