@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.sp
 import com.appsmarttechnology.vmoxplay.data.demo.demoCatalog
 import com.appsmarttechnology.vmoxplay.data.demo.demoSeriesSeasons
 import com.appsmarttechnology.vmoxplay.data.catalog.CatalogFilters
+import com.appsmarttechnology.vmoxplay.data.catalog.CatalogSearch
 import com.appsmarttechnology.vmoxplay.data.model.CatalogTitle
 
 private val accent = Color(0xFF68D8D0)
@@ -215,7 +216,7 @@ private fun DemoPoster(item: CatalogTitle, modifier: Modifier = Modifier) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SearchScreen(query: String, onQuery: (String) -> Unit, onOpen: (CatalogTitle) -> Unit, modifier: Modifier = Modifier) {
-    val results = demoCatalog.filter { it.name.contains(query, true) || it.genre.contains(query, true) || it.type.contains(query, true) }
+    val results = CatalogSearch.search(demoCatalog, query)
     Column(modifier.fillMaxSize().padding(horizontal = 20.dp).verticalScroll(rememberScrollState())) {
         Spacer(Modifier.height(24.dp))
         Text("Buscar", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
