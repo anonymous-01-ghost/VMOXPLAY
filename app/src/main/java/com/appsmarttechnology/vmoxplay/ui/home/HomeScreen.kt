@@ -21,7 +21,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.appsmarttechnology.vmoxplay.data.demo.demoCatalog
+import com.appsmarttechnology.vmoxplay.data.demo.DemoCatalogRepository
 import com.appsmarttechnology.vmoxplay.data.demo.demoSeriesSeasons
 import com.appsmarttechnology.vmoxplay.data.catalog.CatalogFilters
 import com.appsmarttechnology.vmoxplay.data.catalog.CatalogSearch
@@ -37,6 +37,7 @@ private val categoryOptions = listOf("Todo", "Películas", "Series", "Acción", 
 @Composable
 fun HomeScreen() {
     val context = LocalContext.current
+    val catalog = remember { DemoCatalogRepository().getCatalog() }
     val prefs = remember(context) { context.getSharedPreferences("vmox_user_library", Context.MODE_PRIVATE) }
     var tab by remember { mutableStateOf("Inicio") }
     var category by remember { mutableStateOf("Todo") }
@@ -48,9 +49,9 @@ fun HomeScreen() {
         mutableStateOf(prefs.getString("history", "").orEmpty().split("||").filter { it.isNotBlank() }.distinct())
     }
     var autoNextEpisode by remember { mutableStateOf(prefs.getBoolean("auto_next_episode", true)) }
-    val opened = demoCatalog.firstOrNull { it.id == openedId }
-    val favoriteItems = demoCatalog.filter { it.id in favorites }
-    val historyItems = history.mapNotNull { id -> demoCatalog.firstOrNull { it.id == id } }
+    val opened = catalog.firstOrNull { it.id == openedId }
+    val favoriteItems = catalog.filter { it.id in favorites }
+    val historyItems = history.mapNotNull { id -> catalog.firstOrNull { it.id == id } }
 
     fun openTitle(item: CatalogTitle) {
         openedId = item.id
@@ -84,7 +85,7 @@ fun HomeScreen() {
         when {
             showDemoPlayer -> DemoPlayerScreen(onBack = { showDemoPlayer = false })
             opened != null -> DetailsScreen(opened, opened.id in favorites, { toggleFavorite(opened) }, { openedId = null }, { showDemoPlayer = true }, Modifier.padding(padding))
-            tab == "Buscar" -> SearchScreen(query, { query = it }, ::openTitle, Modifier.padding(padding))
+            tab == "Buscar" -> SearchScreen(catalog, query, { query = it }, ::openTitle, Modifier.padding(padding))
             tab == "Favoritos" -> FavoritesScreen(favoriteItems, ::openTitle, ::toggleFavorite, Modifier.padding(padding))
             tab == "Mi espacio" -> MySpaceScreen(historyItems, ::openTitle, {
                 history = emptyList()
@@ -106,14 +107,14 @@ fun HomeScreen() {
                 },
                 modifier = Modifier.padding(padding)
             )
-            else -> HomeContent(category, { category = it }, { tab = "Buscar" }, ::openTitle, { tab = "Ajustes" }, Modifier.padding(padding))
+            else -> HomeContent(catalog, category, { category = it }, { tab = "Buscar" }, ::openTitle, { tab = "Ajustes" }, Modifier.padding(padding))
         }
     }
 }
 
 @Composable
-private fun HomeContent(category: String, onCategory: (String) -> Unit, onSearch: () -> Unit, onOpen: (CatalogTitle) -> Unit, onSettings: () -> Unit, modifier: Modifier = Modifier) {
-    val matches = CatalogFilters.filterByCategory(demoCatalog, category)
+private fun HomeContent(titles: List<CatalogTitle>, category: String, onCategory: (String) -> Unit, onSearch: () -> Unit, onOpen: (CatalogTitle) -> Unit, onSettings: () -> Unit, modifier: Modifier = Modifier) {
+    val matches = CatalogFilters.filterByCategory(titles, category)
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -131,7 +132,7 @@ private fun HomeContent(category: String, onCategory: (String) -> Unit, onSearch
         SearchPreview(onSearch, Modifier.padding(horizontal = 20.dp))
         Spacer(Modifier.height(22.dp))
         Text("DESTACADO", color = accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp, modifier = Modifier.padding(horizontal = 20.dp))
-        HeroBanner({ demoCatalog.firstOrNull()?.let(onOpen) }, Modifier.padding(horizontal = 20.dp).padding(top = 10.dp))
+        HeroBanner({ titles.firstOrNull()?.let(onOpen) }, Modifier.padding(horizontal = 20.dp).padding(top = 10.dp))
         Spacer(Modifier.height(24.dp))
         Text("Explora", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 20.dp))
         Row(Modifier.fillMaxWidth().padding(vertical = 12.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -220,8 +221,8 @@ private fun DemoPoster(item: CatalogTitle, modifier: Modifier = Modifier) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SearchScreen(query: String, onQuery: (String) -> Unit, onOpen: (CatalogTitle) -> Unit, modifier: Modifier = Modifier) {
-    val results = CatalogSearch.search(demoCatalog, query)
+private fun SearchScreen(titles: List<CatalogTitle>, query: String, onQuery: (String) -> Unit, onOpen: (CatalogTitle) -> Unit, modifier: Modifier = Modifier) {
+    val results = CatalogSearch.search(titles, query)
     Column(modifier.fillMaxSize().padding(horizontal = 20.dp).verticalScroll(rememberScrollState())) {
         Spacer(Modifier.height(24.dp))
         Text("Buscar", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
