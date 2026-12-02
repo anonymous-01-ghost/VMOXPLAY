@@ -22,6 +22,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.appsmarttechnology.vmoxplay.data.demo.demoCatalog
+import com.appsmarttechnology.vmoxplay.data.catalog.CatalogFilters
 import com.appsmarttechnology.vmoxplay.data.model.CatalogTitle
 
 private val accent = Color(0xFF68D8D0)
@@ -88,14 +89,7 @@ fun HomeScreen() {
 
 @Composable
 private fun HomeContent(category: String, onCategory: (String) -> Unit, onSearch: () -> Unit, onOpen: (CatalogTitle) -> Unit, modifier: Modifier = Modifier) {
-    val matches = demoCatalog.filter {
-        when (category) {
-            "Todo" -> true
-            "Películas" -> it.type == "Película"
-            "Series" -> it.type == "Serie"
-            else -> it.genre.contains(category, true)
-        }
-    }
+    val matches = CatalogFilters.filterByCategory(demoCatalog, category)
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
