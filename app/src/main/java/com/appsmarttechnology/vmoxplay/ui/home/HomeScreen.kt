@@ -44,6 +44,7 @@ fun HomeScreen() {
     var history by remember {
         mutableStateOf(prefs.getString("history", "").orEmpty().split("||").filter { it.isNotBlank() }.distinct())
     }
+    var autoNextEpisode by remember { mutableStateOf(prefs.getBoolean("auto_next_episode", true)) }
     val opened = demoCatalog.firstOrNull { it.id == openedId }
     val favoriteItems = demoCatalog.filter { it.id in favorites }
     val historyItems = history.mapNotNull { id -> demoCatalog.firstOrNull { it.id == id } }
@@ -62,8 +63,8 @@ fun HomeScreen() {
         containerColor = page,
         bottomBar = {
             NavigationBar(containerColor = Color(0xFF101521), contentColor = Color.White) {
-                listOf("Inicio", "Buscar", "Favoritos", "Mi espacio").forEachIndexed { index, label ->
-                    val symbols = listOf("⌂", "⌕", "♡", "◉")
+                listOf("Inicio", "Buscar", "Favoritos", "Mi espacio", "Ajustes").forEachIndexed { index, label ->
+                    val symbols = listOf("⌂", "⌕", "♡", "◉", "⚙")
                     NavigationBarItem(
                         selected = tab == label && opened == null,
                         onClick = { tab = label; openedId = null },
@@ -82,8 +83,24 @@ fun HomeScreen() {
             tab == "Mi espacio" -> MySpaceScreen(historyItems, ::openTitle, {
                 history = emptyList()
                 prefs.edit().remove("history").apply()
-            }, Modifier.padding(padding))
-            else -> HomeContent(category, { category = it }, { tab = "Buscar" }, ::openTitle, Modifier.padding(padding))
+            }, { tab = "Ajustes" }, Modifier.padding(padding))
+            tab == "Ajustes" -> SettingsScreen(
+                autoNextEpisode = autoNextEpisode,
+                onAutoNextChange = { enabled ->
+                    autoNextEpisode = enabled
+                    prefs.edit().putBoolean("auto_next_episode", enabled).apply()
+                },
+                onClearFavorites = {
+                    favorites = emptySet()
+                    prefs.edit().remove("favorites").apply()
+                },
+                onClearHistory = {
+                    history = emptyList()
+                    prefs.edit().remove("history").apply()
+                },
+                modifier = Modifier.padding(padding)
+            )
+            else -> HomeContent(category, { category = it }, { tab = "Buscar" }, ::openTitle, { tab = "Ajustes" }, Modifier.padding(padding))
         }
     }
 }
@@ -101,8 +118,8 @@ private fun HomeContent(category: String, onCategory: (String) -> Unit, onSearch
                 }
                 Text("TU PRÓXIMA HISTORIA COMIENZA AQUÍ", color = Color(0xFF7F8A9E), fontSize = 8.sp, letterSpacing = 1.sp)
             }
-            Box(Modifier.size(40.dp).clip(CircleShape).background(Color(0xFF182435)), contentAlignment = Alignment.Center) {
-                Text("V", color = accent, fontWeight = FontWeight.Bold)
+            Box(Modifier.size(40.dp).clip(CircleShape).background(Color(0xFF182435)).clickable(onClick = onSettings), contentAlignment = Alignment.Center) {
+                Text("⚙", color = accent, fontWeight = FontWeight.Bold, fontSize = 19.sp)
             }
         }
         SearchPreview(onSearch, Modifier.padding(horizontal = 20.dp))
@@ -257,6 +274,9 @@ private fun MySpaceScreen(items: List<CatalogTitle>, onOpen: (CatalogTitle) -> U
         if (items.isEmpty()) EmptyHint("Todavía no has abierto ninguna ficha.")
         else items.forEach { MediaRow(it) { onOpen(it) } }
         Spacer(Modifier.height(24.dp))
+        OutlinedButton(onClick = onSettings, modifier = Modifier.fillMaxWidth()) {
+            Text("Abrir ajustes", color = accent)
+        }
         Text("VMOX PLAY · Versión inicial", color = Color(0xFF687487), fontSize = 10.sp)
     }
 }
