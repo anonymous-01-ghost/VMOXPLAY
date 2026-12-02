@@ -230,3 +230,12 @@ La Etapa 1 continúa en desarrollo. En la rama `main` ya se han incorporado:
 **No verificado todavía:** no se ha confirmado una compilación exitosa ni la ejecución satisfactoria de las pruebas. La automatización se acaba de incorporar y necesita completar su primera ejecución en GitHub Actions. La reproducción integrada, ficha completa de serie/temporadas/episodios, ajustes y validación en un dispositivo siguen pendientes.
 
 El siguiente bloque de trabajo debe completar los flujos de detalle de películas y series, y posteriormente integrar un reproductor de prueba con Media3 usando únicamente un recurso autorizado. VMOX Library continúa aplazada hasta terminar y validar la APK base.
+
+
+## 11. Ampliación de fichas de series — 2 de diciembre de 2026
+
+Se añadió una estructura de demostración independiente para temporadas y episodios en `data/demo/DemoSeries.kt`. Las fichas de series muestran un selector de temporada y el listado de episodios correspondiente; cada episodio presenta número, título, duración de ejemplo y descripción ficticia. Las fichas consumen ahora el campo de sinopsis del modelo.
+
+Estos datos siguen siendo ficticios y no representan episodios reales ni enlaces de reproducción. El botón de reproducción continúa deshabilitado hasta incorporar Media3 y un recurso de prueba autorizado.
+
+La primera versión del flujo de CI está guardada en `.github/workflows/android.yml`, y las pruebas unitarias de filtros están en `app/src/test`. La consulta de ejecuciones de GitHub Actions aún no devuelve una ejecución asociada a los commits recientes; por tanto, la compilación y los tests continúan **sin validar**. No se marca la APK como generada.
