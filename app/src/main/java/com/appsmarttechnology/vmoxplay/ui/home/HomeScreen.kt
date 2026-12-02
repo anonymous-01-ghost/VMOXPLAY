@@ -22,10 +22,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.appsmarttechnology.vmoxplay.data.demo.DemoCatalogRepository
-import com.appsmarttechnology.vmoxplay.data.demo.demoSeriesSeasons
+import com.appsmarttechnology.vmoxplay.data.demo.DemoSeriesRepository
 import com.appsmarttechnology.vmoxplay.data.catalog.CatalogFilters
 import com.appsmarttechnology.vmoxplay.data.catalog.CatalogSearch
 import com.appsmarttechnology.vmoxplay.data.model.CatalogTitle
+import com.appsmarttechnology.vmoxplay.data.model.Episode
+import com.appsmarttechnology.vmoxplay.data.model.Season
 import com.appsmarttechnology.vmoxplay.ui.player.DemoPlayerScreen
 
 private val accent = Color(0xFF68D8D0)
@@ -38,6 +40,7 @@ private val categoryOptions = listOf("Todo", "Películas", "Series", "Acción", 
 fun HomeScreen() {
     val context = LocalContext.current
     val catalog = remember { DemoCatalogRepository().getCatalog() }
+    val seriesRepository = remember { DemoSeriesRepository() }
     val prefs = remember(context) { context.getSharedPreferences("vmox_user_library", Context.MODE_PRIVATE) }
     var tab by remember { mutableStateOf("Inicio") }
     var category by remember { mutableStateOf("Todo") }
@@ -84,7 +87,7 @@ fun HomeScreen() {
     ) { padding ->
         when {
             showDemoPlayer -> DemoPlayerScreen(onBack = { showDemoPlayer = false })
-            opened != null -> DetailsScreen(opened, opened.id in favorites, { toggleFavorite(opened) }, { openedId = null }, { showDemoPlayer = true }, Modifier.padding(padding))
+            opened != null -> DetailsScreen(opened, opened.id in favorites, { toggleFavorite(opened) }, seriesRepository.getSeasons(opened.id), { openedId = null }, { showDemoPlayer = true }, Modifier.padding(padding))
             tab == "Buscar" -> SearchScreen(catalog, query, { query = it }, ::openTitle, Modifier.padding(padding))
             tab == "Favoritos" -> FavoritesScreen(favoriteItems, ::openTitle, ::toggleFavorite, Modifier.padding(padding))
             tab == "Mi espacio" -> MySpaceScreen(historyItems, ::openTitle, {
@@ -302,9 +305,8 @@ private fun MediaRow(item: CatalogTitle, onClick: () -> Unit) {
 }
 
 @Composable
-private fun DetailsScreen(item: CatalogTitle, isFavorite: Boolean, onFavorite: () -> Unit, onBack: () -> Unit, onPlayDemo: () -> Unit, modifier: Modifier = Modifier) {
+private fun DetailsScreen(item: CatalogTitle, isFavorite: Boolean, onFavorite: () -> Unit, seasons: List<Season>, onBack: () -> Unit, onPlayDemo: () -> Unit, modifier: Modifier = Modifier) {
     var selectedSeason by remember(item.id) { mutableStateOf(1) }
-    val seasons = demoSeriesSeasons[item.id].orEmpty()
     val visibleSeason = seasons.firstOrNull { it.number == selectedSeason } ?: seasons.firstOrNull()
 
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
@@ -374,7 +376,7 @@ private fun DetailsScreen(item: CatalogTitle, isFavorite: Boolean, onFavorite: (
 }
 
 @Composable
-private fun EpisodeRow(episode: com.appsmarttechnology.vmoxplay.data.demo.DemoEpisode) {
+private fun EpisodeRow(episode: Episode) {
     Row(
         Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(12.dp)).background(panel).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
