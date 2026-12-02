@@ -1,0 +1,212 @@
+# VMOX PLAY — Plan de desarrollo y estructura
+
+> Estado: planificación inicial  
+> Orden acordado: primero terminar la aplicación Android; después crear la librería independiente y conectarla como dependencia.  
+> Restricción de infraestructura: VMOX PLAY no tendrá backend ni servidores propios para alojar catálogo o vídeo.
+
+## 1. Objetivo
+
+Desarrollar una aplicación Android para descubrir películas y series, consultar sus fichas, explorar temporadas y episodios y reproducir contenido dentro de la propia aplicación.
+
+La búsqueda y obtención de fuentes se implementará posteriormente en una librería independiente, distribuida como dependencia Gradle y conectada a la aplicación una vez que la APK base esté terminada.
+
+La librería no se creará como módulo local de este repositorio durante la primera etapa.
+
+## 2. Decisiones de arquitectura
+
+1. **Aplicación primero:** la primera fase se concentra en la APK, su interfaz, navegación, experiencia de catálogo y reproductor.
+2. **Librería después:** VMOX Library tendrá su propio repositorio, ciclo de versiones y distribución como dependencia.
+3. **Sin backend propio:** no se desarrollará una API central ni infraestructura propia para almacenar o retransmitir películas.
+4. **Conexiones externas:** la futura librería se conectará directamente a fuentes externas compatibles y autorizadas. Los servicios externos pueden tener su propia infraestructura.
+5. **Reproducción nativa:** Media3/ExoPlayer será la base del reproductor Android, sujeto a compatibilidad con los formatos y condiciones de cada fuente.
+6. **Integración desacoplada:** la aplicación consumirá contratos/interfaces estables para que la librería pueda incorporarse sin rehacer la interfaz.
+7. **Fuentes permitidas:** solo se implementarán integraciones con contenido cuya consulta y reproducción estén autorizadas. No se diseñarán mecanismos para eludir DRM, autenticación, controles de acceso o restricciones geográficas.
+
+## 3. Alcance por etapas
+
+### Etapa 1 — Construcción de la aplicación Android (prioridad actual)
+
+**Objetivo:** terminar una APK base sólida antes de comenzar la librería.
+
+- [ ] Revisar y estabilizar la configuración actual de Gradle, AGP, Kotlin y SDK.
+- [ ] Definir identidad visual, tema, tipografía, colores y componentes reutilizables.
+- [ ] Construir pantalla principal y navegación.
+- [ ] Diseñar pantalla de búsqueda y estados: inicial, cargando, sin resultados y error.
+- [ ] Diseñar catálogo y secciones de descubrimiento con datos de demostración claramente identificados.
+- [ ] Crear ficha de película.
+- [ ] Crear ficha de serie, temporadas y episodios.
+- [ ] Implementar detalles de contenido: sinopsis, año, duración, géneros y arte gráfico cuando exista información disponible.
+- [ ] Implementar reproductor integrado con Media3 usando un recurso de prueba autorizado.
+- [ ] Añadir controles, estados de reproducción, orientación y manejo del ciclo de vida.
+- [ ] Crear favoritos e historial local.
+- [ ] Crear ajustes y preferencias.
+- [ ] Añadir estados vacíos, errores, accesibilidad y adaptación a distintos tamaños de pantalla.
+- [ ] Escribir pruebas unitarias y de interfaz para los flujos principales.
+- [ ] Generar APK de prueba y validar instalación, navegación y reproducción de prueba.
+
+**Límite de esta etapa:** no se simulará una búsqueda real de fuentes externas. Hasta que exista VMOX Library, la interfaz utilizará datos locales/de demostración y el reproductor utilizará únicamente recursos de prueba autorizados. La app no debe presentar esos datos como un catálogo real conectado.
+
+### Etapa 2 — Diseño y desarrollo de VMOX Library (repositorio independiente)
+
+Se iniciará solo después de completar y validar la APK base.
+
+- [ ] Crear un repositorio independiente para VMOX Library.
+- [ ] Definir API pública, modelos y contratos de búsqueda.
+- [ ] Diseñar arquitectura de adaptadores para fuentes externas.
+- [ ] Implementar búsqueda y normalización de resultados en fuentes autorizadas.
+- [ ] Implementar obtención de opciones de reproducción compatibles y autorizadas.
+- [ ] Añadir cancelación, timeouts, reintentos controlados y errores tipados.
+- [ ] Añadir pruebas unitarias y pruebas de integración por adaptador.
+- [ ] Definir versionado semántico y compatibilidad.
+- [ ] Preparar publicación de artefactos Maven/Gradle en un repositorio de paquetes.
+- [ ] Documentar instalación, configuración y uso.
+
+**La librería será externa:** no se copiará su código fuente dentro del repositorio de la aplicación. VMOX PLAY la consumirá mediante una coordenada de dependencia versionada.
+
+### Etapa 3 — Integración de la librería en VMOX PLAY
+
+- [ ] Incorporar la dependencia publicada de VMOX Library.
+- [ ] Implementar el adaptador de la capa de datos de la app hacia la API pública de la librería.
+- [ ] Sustituir progresivamente los datos de demostración por resultados reales autorizados.
+- [ ] Conectar búsqueda, ficha y selección de fuente.
+- [ ] Entregar al reproductor únicamente opciones compatibles y autorizadas.
+- [ ] Verificar errores de red, fuente no disponible, formato incompatible y cancelación.
+- [ ] Validar que la interfaz no dependa de detalles internos de los extractores.
+- [ ] Generar APK integrada y ejecutar pruebas completas.
+
+### Etapa 4 — Estabilización y publicación
+
+- [ ] Pruebas en dispositivos Android reales.
+- [ ] Revisión de consumo de memoria, batería y red.
+- [ ] Revisión de permisos, privacidad y seguridad.
+- [ ] Revisión de licencias, derechos y condiciones de uso de cada fuente.
+- [ ] Pruebas de regresión.
+- [ ] Preparar versión release y documentación de publicación.
+
+## 4. Estructura inicial del repositorio VMOXPLAY
+
+La siguiente es la estructura objetivo de la aplicación durante la Etapa 1. No implica crear ahora módulos de librería independientes dentro de este repositorio.
+
+```text
+VMOXPLAY/
+├── app/
+│   └── src/
+│       ├── main/
+│       │   ├── java/com/appsmarttechnology/vmoxplay/
+│       │   │   ├── MainActivity.kt
+│       │   │   ├── VMOXPlayApp.kt
+│       │   │   ├── navigation/
+│       │   │   │   ├── AppNavHost.kt
+│       │   │   │   └── Screen.kt
+│       │   │   ├── core/
+│       │   │   │   ├── common/
+│       │   │   │   ├── designsystem/
+│       │   │   │   └── model/
+│       │   │   ├── feature/
+│       │   │   │   ├── home/
+│       │   │   │   ├── search/
+│       │   │   │   ├── catalog/
+│       │   │   │   ├── details/
+│       │   │   │   ├── series/
+│       │   │   │   ├── player/
+│       │   │   │   ├── favorites/
+│       │   │   │   ├── history/
+│       │   │   │   └── settings/
+│       │   │   ├── data/
+│       │   │   │   ├── demo/
+│       │   │   │   ├── repository/
+│       │   │   │   └── local/
+│       │   │   └── integration/
+│       │   │       └── library/
+│       │   │           └── VMOX Library se conectará aquí en Etapa 3
+│       │   ├── res/
+│       │   └── AndroidManifest.xml
+│       ├── test/
+│       └── androidTest/
+├── gradle/
+│   └── libs.versions.toml
+├── build.gradle.kts
+├── settings.gradle.kts
+├── app/build.gradle.kts
+├── seekee_reverse_engineering_analysis.md
+└── VMOX_PLAY_PLAN_AND_STRUCTURE.md
+```
+
+La carpeta `integration/library` representa el punto de integración futuro; no contendrá todavía el código de la librería ni una dependencia ficticia.
+
+## 5. Estructura futura del repositorio independiente VMOX Library
+
+Esta estructura se creará en otro repositorio cuando comience la Etapa 2. Es una propuesta inicial, pendiente de concretar según la API pública:
+
+```text
+VMOX-Library/
+├── library/
+│   └── src/
+│       ├── main/
+│       │   └── kotlin/
+│       │       └── .../
+│       └── test/
+├── samples/
+├── docs/
+├── gradle/
+├── build.gradle.kts
+├── settings.gradle.kts
+└── README.md
+```
+
+La librería tendrá una API pública pequeña y estable. Los adaptadores y detalles de cada fuente permanecerán internos siempre que sea posible.
+
+## 6. Contrato de integración previsto
+
+La aplicación deberá depender de abstracciones, no de implementaciones concretas de cada fuente.
+
+Responsabilidades conceptuales:
+
+- **Search:** recibe una consulta y devuelve resultados normalizados.
+- **Catalog:** entrega metadatos de películas, series, temporadas y episodios cuando estén disponibles.
+- **Sources:** representa las opciones de fuentes autorizadas asociadas a un contenido.
+- **Playback:** entrega al reproductor una opción compatible, con los metadatos técnicos necesarios y permitidos.
+- **Errors:** comunica errores tipados, cancelación y ausencia de resultados.
+
+Los nombres definitivos, tipos Kotlin y firmas se decidirán al diseñar la API de VMOX Library; no se fijan implementaciones prematuras en la APK.
+
+## 7. Criterios para considerar terminada cada etapa
+
+### Etapa 1 terminada cuando
+
+- La APK instala y abre correctamente.
+- La navegación principal está completa.
+- Las pantallas de película y serie funcionan con datos de demostración.
+- El reproductor reproduce un recurso de prueba autorizado.
+- Favoritos e historial persisten localmente.
+- Los estados de carga, vacío y error están implementados.
+- Las pruebas principales pasan.
+- La estructura está preparada para integrar la librería sin reescribir las pantallas.
+
+### Etapa 2 terminada cuando
+
+- La librería se construye y publica independientemente.
+- Su API está documentada y versionada.
+- Los adaptadores implementados pasan sus pruebas.
+- Solo se conectan fuentes autorizadas y compatibles.
+
+### Etapa 3 terminada cuando
+
+- La app resuelve búsquedas mediante la dependencia publicada.
+- Los resultados se muestran correctamente.
+- Las opciones compatibles se pueden enviar al reproductor.
+- Los errores y estados de fuente se manejan sin bloquear la app.
+
+## 8. Reglas de trabajo del proyecto
+
+- Mantener separada la aplicación de la futura librería.
+- No crear servidores propios para catálogo, almacenamiento o retransmisión.
+- No añadir dependencias sin revisar compatibilidad con las versiones actuales del proyecto.
+- No reemplazar componentes funcionales sin necesidad.
+- Mantener los cambios pequeños, verificables y compilables.
+- Actualizar este documento cuando se aprueben cambios de alcance o arquitectura.
+- No marcar una etapa como terminada sin ejecutar y verificar sus criterios de aceptación.
+
+## 9. Próximo paso
+
+Comenzar la Etapa 1: revisar el proyecto Android existente, confirmar sus versiones y estructura real, y después implementar la base visual y navegación de VMOX PLAY. La creación de VMOX Library queda expresamente aplazada hasta que la APK base esté terminada.
