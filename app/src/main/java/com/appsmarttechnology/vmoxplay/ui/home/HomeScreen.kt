@@ -1,6 +1,7 @@
 package com.appsmarttechnology.vmoxplay.ui.home
 
 import android.content.Context
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -56,6 +57,14 @@ fun HomeScreen() {
     val favoriteItems = catalog.filter { it.id in favorites }
     val historyItems = history.mapNotNull { id -> catalog.firstOrNull { it.id == id } }
 
+    BackHandler(enabled = showDemoPlayer || opened != null || tab != "Inicio") {
+        when {
+            showDemoPlayer -> showDemoPlayer = false
+            opened != null -> openedId = null
+            else -> tab = "Inicio"
+        }
+    }
+
     fun openTitle(item: CatalogTitle) {
         openedId = item.id
         history = (listOf(item.id) + history.filterNot { it == item.id }).take(20)
@@ -86,7 +95,7 @@ fun HomeScreen() {
         }
     ) { padding ->
         when {
-            showDemoPlayer -> DemoPlayerScreen(onBack = { showDemoPlayer = false })
+            showDemoPlayer -> DemoPlayerScreen(onBack = { showDemoPlayer = false }, modifier = Modifier.padding(padding))
             opened != null -> DetailsScreen(opened, opened.id in favorites, { toggleFavorite(opened) }, seriesRepository.getSeasons(opened.id), { openedId = null }, { showDemoPlayer = true }, Modifier.padding(padding))
             tab == "Buscar" -> SearchScreen(catalog, query, { query = it }, ::openTitle, Modifier.padding(padding))
             tab == "Favoritos" -> FavoritesScreen(favoriteItems, ::openTitle, ::toggleFavorite, Modifier.padding(padding))
@@ -135,7 +144,8 @@ private fun HomeContent(titles: List<CatalogTitle>, category: String, onCategory
         SearchPreview(onSearch, Modifier.padding(horizontal = 20.dp))
         Spacer(Modifier.height(22.dp))
         Text("DESTACADO", color = accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 2.sp, modifier = Modifier.padding(horizontal = 20.dp))
-        HeroBanner({ titles.firstOrNull()?.let(onOpen) }, Modifier.padding(horizontal = 20.dp).padding(top = 10.dp))
+        val featured = titles.firstOrNull()
+        HeroBanner(featured, { featured?.let(onOpen) }, Modifier.padding(horizontal = 20.dp).padding(top = 10.dp))
         Spacer(Modifier.height(24.dp))
         Text("Explora", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 20.dp))
         Row(Modifier.fillMaxWidth().padding(vertical = 12.dp).horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -171,18 +181,58 @@ private fun SearchPreview(onSearch: () -> Unit, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun HeroBanner(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxWidth().height(205.dp).clip(RoundedCornerShape(22.dp)).background(Brush.linearGradient(listOf(Color(0xFF253E50), Color(0xFF151B2A), Color(0xFF392D37)))).clickable(onClick = onClick)) {
-        Box(Modifier.align(Alignment.CenterEnd).padding(end = 22.dp).size(120.dp, 165.dp).clip(RoundedCornerShape(15.dp)).background(Brush.linearGradient(listOf(Color(0xFFD18A55), Color(0xFF47344A), Color(0xFF182B43)))), contentAlignment = Alignment.Center) {
-            Text("D", color = Color.White.copy(alpha = 0.18f), fontSize = 100.sp, fontWeight = FontWeight.Black)
+private fun HeroBanner(item: CatalogTitle?, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val bannerColors = if (item == null) {
+        listOf(Color(0xFF253E50), Color(0xFF151B2A), Color(0xFF392D37))
+    } else {
+        listOf(Color(item.startColor.toInt()), Color(item.endColor.toInt()), Color(0xFF151B2A))
+    }
+    Box(
+        modifier.fillMaxWidth()
+            .height(205.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(Brush.linearGradient(bannerColors))
+            .clickable(onClick = onClick)
+    ) {
+        Box(
+            Modifier.align(Alignment.CenterEnd)
+                .padding(end = 22.dp)
+                .size(120.dp, 165.dp)
+                .clip(RoundedCornerShape(15.dp))
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            Color(item?.startColor?.toInt() ?: 0xFFD18A55.toInt()),
+                            Color(item?.endColor?.toInt() ?: 0xFF182B43.toInt())
+                        )
+                    )
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(item?.initial ?: "V", color = Color.White.copy(alpha = 0.18f), fontSize = 100.sp, fontWeight = FontWeight.Black)
         }
         Column(Modifier.align(Alignment.CenterStart).padding(start = 20.dp, end = 130.dp)) {
             Surface(color = accent, shape = RoundedCornerShape(5.dp)) {
                 Text("SELECCIÓN VMOX", color = Color(0xFF071116), fontSize = 8.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp))
             }
             Spacer(Modifier.height(12.dp))
-            Text("DUNA: PARTE DOS", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, lineHeight = 22.sp)
-            Text("2024 · Ciencia ficción · Película", color = Color(0xFFBEC8D4), fontSize = 9.sp, modifier = Modifier.padding(top = 5.dp))
+            Text(
+                item?.name ?: "DESCUBRE TU PRÓXIMA HISTORIA",
+                color = Color.White,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.ExtraBold,
+                lineHeight = 22.sp,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                item?.let { "${it.year} · ${it.genre} · ${it.type}" } ?: "Catálogo de demostración",
+                color = Color(0xFFBEC8D4),
+                fontSize = 9.sp,
+                modifier = Modifier.padding(top = 5.dp),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
             Text("ⓘ  Ver detalles", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 13.dp))
         }
     }
@@ -306,7 +356,7 @@ private fun MediaRow(item: CatalogTitle, onClick: () -> Unit) {
 
 @Composable
 private fun DetailsScreen(item: CatalogTitle, isFavorite: Boolean, onFavorite: () -> Unit, seasons: List<Season>, onBack: () -> Unit, onPlayDemo: () -> Unit, modifier: Modifier = Modifier) {
-    var selectedSeason by remember(item.id) { mutableStateOf(1) }
+    var selectedSeason by remember(item.id, seasons) { mutableStateOf(seasons.firstOrNull()?.number ?: 1) }
     val visibleSeason = seasons.firstOrNull { it.number == selectedSeason } ?: seasons.firstOrNull()
 
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
@@ -385,7 +435,7 @@ private fun EpisodeRow(episode: Episode) {
             Modifier.size(42.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF203343)),
             contentAlignment = Alignment.Center
         ) {
-            Text("▶", color = accent, fontSize = 15.sp)
+            Text(episode.number.toString(), color = accent, fontSize = 14.sp, fontWeight = FontWeight.Bold)
         }
         Column(Modifier.padding(start = 12.dp).weight(1f)) {
             Text("E" + episode.number + " · " + episode.name, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
