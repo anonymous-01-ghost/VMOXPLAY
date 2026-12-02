@@ -22,6 +22,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.appsmarttechnology.vmoxplay.data.demo.demoCatalog
+import com.appsmarttechnology.vmoxplay.data.demo.demoSeriesSeasons
 import com.appsmarttechnology.vmoxplay.data.catalog.CatalogFilters
 import com.appsmarttechnology.vmoxplay.data.model.CatalogTitle
 
@@ -274,6 +275,10 @@ private fun MediaRow(item: CatalogTitle, onClick: () -> Unit) {
 
 @Composable
 private fun DetailsScreen(item: CatalogTitle, isFavorite: Boolean, onFavorite: () -> Unit, onBack: () -> Unit, modifier: Modifier = Modifier) {
+    var selectedSeason by remember(item.id) { mutableStateOf(1) }
+    val seasons = demoSeriesSeasons[item.id].orEmpty()
+    val visibleSeason = seasons.firstOrNull { it.number == selectedSeason } ?: seasons.firstOrNull()
+
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
         Text("‹  Volver", color = accent, fontSize = 14.sp, modifier = Modifier.clickable(onClick = onBack).padding(vertical = 8.dp))
         DemoPoster(item, Modifier.fillMaxWidth().height(330.dp))
@@ -282,16 +287,84 @@ private fun DetailsScreen(item: CatalogTitle, isFavorite: Boolean, onFavorite: (
         Text(item.year + " · " + item.type + " · " + item.genre, color = Color(0xFF9BA8B9), fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp))
         Text("★ " + item.rating, color = Color(0xFFFFD477), fontSize = 12.sp, modifier = Modifier.padding(top = 7.dp))
         Spacer(Modifier.height(18.dp))
-        Text("Esta ficha contiene información de demostración. La sinopsis, temporadas, episodios y datos definitivos se cargarán al conectar el catálogo.", color = Color(0xFFB5C0CE), fontSize = 14.sp, lineHeight = 21.sp)
+        Text(
+            "Ficha de demostración. La sinopsis y los metadatos definitivos se cargarán al conectar el catálogo.",
+            color = Color(0xFFB5C0CE), fontSize = 14.sp, lineHeight = 21.sp
+        )
+
+        if (item.type == "Serie") {
+            Spacer(Modifier.height(24.dp))
+            Text("Temporadas", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            if (seasons.isEmpty()) {
+                EmptyHint("Las temporadas estarán disponibles al conectar el catálogo.")
+            } else {
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 14.dp).horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    seasons.forEach { season ->
+                        FilterChip(
+                            selected = selectedSeason == season.number,
+                            onClick = { selectedSeason = season.number },
+                            label = { Text("Temporada " + season.number) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = accent,
+                                selectedLabelColor = Color(0xFF071116)
+                            )
+                        )
+                    }
+                }
+                visibleSeason?.episodes?.forEach { episode ->
+                    EpisodeRow(episode)
+                }
+            }
+        }
+
         Spacer(Modifier.height(22.dp))
-        Button(onClick = onFavorite, modifier = Modifier.fillMaxWidth().height(50.dp), colors = ButtonDefaults.buttonColors(containerColor = if (isFavorite) Color(0xFF263747) else accent, contentColor = if (isFavorite) Color.White else Color(0xFF071116)), shape = RoundedCornerShape(14.dp)) {
+        Button(
+            onClick = onFavorite,
+            modifier = Modifier.fillMaxWidth().height(50.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = if (isFavorite) Color(0xFF263747) else accent,
+                contentColor = if (isFavorite) Color.White else Color(0xFF071116)
+            ),
+            shape = RoundedCornerShape(14.dp)
+        ) {
             Text(if (isFavorite) "♥   Guardado en favoritos" else "♡   Añadir a favoritos", fontWeight = FontWeight.Bold, fontSize = 13.sp)
         }
         Spacer(Modifier.height(10.dp))
-        Button(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth().height(50.dp), colors = ButtonDefaults.buttonColors(disabledContainerColor = Color(0xFF1A2634), disabledContentColor = Color(0xFF7E8CA0)), shape = RoundedCornerShape(14.dp)) {
+        Button(
+            onClick = {}, enabled = false,
+            modifier = Modifier.fillMaxWidth().height(50.dp),
+            colors = ButtonDefaults.buttonColors(
+                disabledContainerColor = Color(0xFF1A2634),
+                disabledContentColor = Color(0xFF7E8CA0)
+            ),
+            shape = RoundedCornerShape(14.dp)
+        ) {
             Text("▶   Reproducción de prueba pendiente", fontWeight = FontWeight.Bold, fontSize = 12.sp)
         }
         Text("La reproducción se habilitará con recursos de prueba autorizados.", color = Color(0xFF78869A), fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp))
+    }
+}
+
+@Composable
+private fun EpisodeRow(episode: com.appsmarttechnology.vmoxplay.data.demo.DemoEpisode) {
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = 10.dp).clip(RoundedCornerShape(12.dp)).background(panel).padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier.size(42.dp).clip(RoundedCornerShape(10.dp)).background(Color(0xFF203343)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text("▶", color = accent, fontSize = 15.sp)
+        }
+        Column(Modifier.padding(start = 12.dp).weight(1f)) {
+            Text("E" + episode.number + " · " + episode.name, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(episode.duration, color = accent, fontSize = 10.sp, modifier = Modifier.padding(top = 3.dp))
+            Text(episode.synopsis, color = muted, fontSize = 10.sp, lineHeight = 14.sp, modifier = Modifier.padding(top = 5.dp))
+        }
     }
 }
 
