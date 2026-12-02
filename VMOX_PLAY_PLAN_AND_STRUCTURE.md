@@ -293,3 +293,20 @@ Las pruebas todavía deben ejecutarse en Gradle/CI. Durante la revisión se corr
 - La UI ya no importa directamente las listas ficticias de películas/series: utiliza las implementaciones de repositorio.
 
 La aplicación queda preparada para sustituir el proveedor de demostración por otra fuente de catálogo, sin acoplar la interfaz a esa fuente. Esto no crea todavía VMOX Library ni una conexión de red.
+
+## 17. Navegación, destacado y corrección de CI — 2 de diciembre de 2026
+
+Se aplicaron estos ajustes en la aplicación:
+
+- Se añadió navegación de retroceso del sistema: desde el reproductor vuelve a la ficha, desde una ficha vuelve a la pestaña anterior y desde una pestaña secundaria vuelve a Inicio.
+- El reproductor de demostración recibe el modificador de contenido de Scaffold, para respetar las áreas seguras e insets del sistema.
+- El banner destacado obtiene nombre, año, género, tipo y colores del primer elemento del catálogo, en lugar de tener el nombre de una película escrito directamente en el componente.
+- Las filas de episodios muestran su número y ya no presentan un símbolo de reproducción que pudiera confundirse con un control funcional.
+
+### Diagnóstico de GitHub Actions
+
+Se revisó el registro de la ejecución fallida [46941981720](https://github.com/anonymous-01-ghost/VMOXPLAY/actions/runs/46941981720). El job se detenía en **Set up Android SDK**, antes de ejecutar Gradle, porque android-actions/setup-android@v3 intentaba instalar el paquete obsoleto tools; sdkmanager devolvía "Failed to find package 'tools'".
+
+Se actualizó .github/workflows/android.yml para solicitar explícitamente platform-tools y platforms;android-37, evitando el paquete obsoleto.
+
+**Estado de validación:** el arreglo del workflow está guardado en main, pero todavía no hay una ejecución de GitHub Actions asociada al commit que contiene la corrección. Por tanto, aún no sabemos si la plataforma SDK y la compilación Gradle pasan después de este cambio. La APK continúa sin validar.
