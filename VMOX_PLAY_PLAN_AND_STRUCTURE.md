@@ -310,3 +310,14 @@ Se revisó el registro de la ejecución fallida [46941981720](https://github.com
 Se actualizó .github/workflows/android.yml para solicitar explícitamente platform-tools y platforms;android-37, evitando el paquete obsoleto.
 
 **Estado de validación:** el arreglo del workflow está guardado en main, pero todavía no hay una ejecución de GitHub Actions asociada al commit que contiene la corrección. Por tanto, aún no sabemos si la plataforma SDK y la compilación Gradle pasan después de este cambio. La APK continúa sin validar.
+
+
+## 18. Corrección de compileSdk — 2 de diciembre de 2026
+
+El registro de compilación local mostró que seis artefactos AndroidX Compose 1.13.1 requieren compilar contra Android API 37.1 o superior. El proyecto estaba configurado con API 37.0, por lo que fallaba en `:app:checkDebugAarMetadata` antes de completar el empaquetado. Se actualizó `app/build.gradle.kts` para usar `release(37) { minorApiLevel = 1 }`, manteniendo `targetSdk = 37` y `minSdk = 29`. La actualización afecta al SDK de compilación y no eleva la versión mínima de Android compatible ni cambia por sí sola el comportamiento de destino.
+
+La documentación oficial de Android describe esta sintaxis para fijar un nivel de API secundario mediante `minorApiLevel`. La API 37.1 requiere AGP 9.3.1 o superior; el proyecto usa AGP 9.5.3. La validación final requiere instalar la plataforma Android 37.1 en el entorno local/CI y volver a ejecutar `testDebugUnitTest assembleDebug`.
+
+El registro también muestra una advertencia separada: el NDK local 28.2.13676358 carece de `source.properties`. No es la causa del fallo AAR actual y debe revisarse si persiste después de resolver el SDK de compilación.
+
+**Estado:** corrección de configuración guardada; compilación completa y APK todavía pendientes de una nueva ejecución verificable.
