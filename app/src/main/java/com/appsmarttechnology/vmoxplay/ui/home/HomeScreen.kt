@@ -195,6 +195,7 @@ private fun DemoPoster(item: CatalogTitle, modifier: Modifier = Modifier) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SearchScreen(query: String, onQuery: (String) -> Unit, onOpen: (CatalogTitle) -> Unit, modifier: Modifier = Modifier) {
     val results = demoCatalog.filter { it.name.contains(query, true) || it.genre.contains(query, true) || it.type.contains(query, true) }
