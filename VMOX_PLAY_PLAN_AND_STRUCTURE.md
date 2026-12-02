@@ -1,6 +1,6 @@
 # VMOX PLAY — Plan de desarrollo y estructura
 
-> Estado: planificación inicial  
+> Estado: Etapa 1 en desarrollo. UI inicial, búsqueda local, filtros, favoritos e historial implementados; fichas de series con temporadas y episodios de demostración. Compilación y APK aún no validadas.  
 > Orden acordado: primero terminar la aplicación Android; después crear la librería independiente y conectarla como dependencia.  
 > Restricción de infraestructura: VMOX PLAY no tendrá backend ni servidores propios para alojar catálogo o vídeo.
 
@@ -30,15 +30,15 @@ La librería no se creará como módulo local de este repositorio durante la pri
 
 - [ ] Revisar y estabilizar la configuración actual de Gradle, AGP, Kotlin y SDK.
 - [ ] Definir identidad visual, tema, tipografía, colores y componentes reutilizables.
-- [ ] Construir pantalla principal y navegación.
+- [x] Construir pantalla principal y navegación inicial.
 - [ ] Diseñar pantalla de búsqueda y estados: inicial, cargando, sin resultados y error.
-- [ ] Diseñar catálogo y secciones de descubrimiento con datos de demostración claramente identificados.
-- [ ] Crear ficha de película.
-- [ ] Crear ficha de serie, temporadas y episodios.
+- [x] Diseñar catálogo y secciones de descubrimiento con datos de demostración claramente identificados.
+- [x] Crear ficha inicial de película con datos de demostración.
+- [x] Crear ficha inicial de serie, selector de temporadas y listado de episodios de demostración.
 - [ ] Implementar detalles de contenido: sinopsis, año, duración, géneros y arte gráfico cuando exista información disponible.
 - [ ] Implementar reproductor integrado con Media3 usando un recurso de prueba autorizado.
 - [ ] Añadir controles, estados de reproducción, orientación y manejo del ciclo de vida.
-- [ ] Crear favoritos e historial local.
+- [x] Crear favoritos e historial local persistentes.
 - [ ] Crear ajustes y preferencias.
 - [ ] Añadir estados vacíos, errores, accesibilidad y adaptación a distintos tamaños de pantalla.
 - [ ] Escribir pruebas unitarias y de interfaz para los flujos principales.
@@ -209,7 +209,7 @@ Los nombres definitivos, tipos Kotlin y firmas se decidirán al diseñar la API 
 
 ## 9. Próximo paso
 
-Comenzar la Etapa 1: revisar el proyecto Android existente, confirmar sus versiones y estructura real, y después implementar la base visual y navegación de VMOX PLAY. La creación de VMOX Library queda expresamente aplazada hasta que la APK base esté terminada.
+Continuar la Etapa 1: completar los estados de búsqueda, preferencias y pantallas de detalle; integrar el reproductor Media3 con un recurso de prueba autorizado; ejecutar pruebas y compilar/validar la APK. La creación de VMOX Library queda expresamente aplazada hasta que la APK base esté terminada.
 
 
 ## 10. Avance de implementación — 2 de diciembre de 2026
