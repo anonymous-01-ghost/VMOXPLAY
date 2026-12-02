@@ -40,7 +40,7 @@ fun HomeScreen() {
     var category by remember { mutableStateOf("Todo") }
     var query by remember { mutableStateOf("") }
     var openedId by remember { mutableStateOf<String?>(null) }
-    var favorites by remember { mutableStateOf(prefs.getStringSet("favorites", emptySet()).orEmpty().toSet()) }
+    var favorites by remember { mutableStateOf(prefs.getStringSet("favorites", mutableSetOf<String>()).orEmpty().toSet()) }
     var history by remember {
         mutableStateOf(prefs.getString("history", "").orEmpty().split("||").filter { it.isNotBlank() }.distinct())
     }
