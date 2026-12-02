@@ -4,7 +4,7 @@ import com.appsmarttechnology.vmoxplay.data.model.Episode
 import com.appsmarttechnology.vmoxplay.data.model.Season
 
 // Temporadas y episodios ficticios para validar la experiencia de series.
-val demoSeriesSeasons: Map<String, List<DemoSeason>> = mapOf(
+val demoSeriesSeasons: Map<String, List<Season>> = mapOf(
     "orbita-final" to listOf(
         Season(1, listOf(
             Episode(1, "La señal", "42 min", "El equipo recibe una transmisión sin origen identificado."),
