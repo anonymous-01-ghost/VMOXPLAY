@@ -186,7 +186,7 @@ private fun PosterRow(items: List<CatalogTitle>, onOpen: (CatalogTitle) -> Unit)
 
 @Composable
 private fun DemoPoster(item: CatalogTitle, modifier: Modifier = Modifier) {
-    Box(modifier.clip(RoundedCornerShape(13.dp)).background(Brush.linearGradient(listOf(Color(item.startColor), Color(item.endColor)))), contentAlignment = Alignment.Center) {
+    Box(modifier.clip(RoundedCornerShape(13.dp)).background(Brush.linearGradient(listOf(Color(item.startColor.toInt()), Color(item.endColor.toInt())))), contentAlignment = Alignment.Center) {
         Text(item.initial, color = Color.White.copy(alpha = 0.22f), fontSize = 82.sp, fontWeight = FontWeight.Black)
         Surface(Modifier.align(Alignment.TopEnd).padding(7.dp), color = Color(0xCC101722), shape = RoundedCornerShape(6.dp)) {
             Text("★ " + item.rating, color = Color(0xFFFFD477), fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp))
