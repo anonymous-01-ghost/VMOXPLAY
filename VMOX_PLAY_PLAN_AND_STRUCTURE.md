@@ -210,3 +210,23 @@ Los nombres definitivos, tipos Kotlin y firmas se decidirán al diseñar la API 
 ## 9. Próximo paso
 
 Comenzar la Etapa 1: revisar el proyecto Android existente, confirmar sus versiones y estructura real, y después implementar la base visual y navegación de VMOX PLAY. La creación de VMOX Library queda expresamente aplazada hasta que la APK base esté terminada.
+
+
+## 10. Avance de implementación — 2 de diciembre de 2026
+
+La Etapa 1 continúa en desarrollo. En la rama `main` ya se han incorporado:
+
+- Pantalla principal con identidad visual VMOX PLAY y navegación inferior.
+- Catálogo local ficticio separado en `data/demo/DemoCatalog.kt`, con películas y series diferenciadas.
+- Modelo `CatalogTitle` independiente en `data/model/CatalogTitle.kt`.
+- Búsqueda local por título, género y tipo.
+- Filtros de catálogo reutilizables para Todo, Películas, Series y géneros.
+- Fichas de detalle de demostración.
+- Favoritos persistentes en preferencias locales del dispositivo.
+- Historial local de fichas consultadas, con opción para borrarlo.
+- Pruebas unitarias para los filtros del catálogo.
+- Flujo de GitHub Actions añadido para ejecutar pruebas, compilar la APK debug y publicar el artefacto de compilación.
+
+**No verificado todavía:** no se ha confirmado una compilación exitosa ni la ejecución satisfactoria de las pruebas. La automatización se acaba de incorporar y necesita completar su primera ejecución en GitHub Actions. La reproducción integrada, ficha completa de serie/temporadas/episodios, ajustes y validación en un dispositivo siguen pendientes.
+
+El siguiente bloque de trabajo debe completar los flujos de detalle de películas y series, y posteriormente integrar un reproductor de prueba con Media3 usando únicamente un recurso autorizado. VMOX Library continúa aplazada hasta terminar y validar la APK base.
