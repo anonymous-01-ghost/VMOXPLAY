@@ -273,3 +273,12 @@ La ficha de cada título ofrece ahora **Probar reproductor con vídeo de muestra
 El vídeo de prueba es Big Buck Bunny, identificado en pantalla como clip independiente de demostración y atribuido a Blender Foundation bajo Creative Commons Attribution 3.0. No se presenta como la película o serie seleccionada. El reproductor no está conectado a fuentes de películas o series reales.
 
 **Pendiente de validar:** la resolución de dependencias, compilación Android, reproducción en dispositivo y ejecución de pruebas deben confirmarse mediante Android Studio o GitHub Actions. La consulta de ejecuciones todavía no devuelve una ejecución para los commits recientes; por tanto, no se afirma que la APK esté compilada.
+
+
+## 15. Separación de fuentes de datos — 2 de diciembre de 2026
+
+Se añadieron contratos independientes para `CatalogRepository` y `SeriesRepository`. Las implementaciones actuales (`DemoCatalogRepository` y `DemoSeriesRepository`) suministran únicamente los datos ficticios. La pantalla principal ya consume los repositorios y dejó de importar directamente las listas de demostración; los modelos `Season` y `Episode` viven en la capa de datos/modelos.
+
+Se añadieron pruebas unitarias para comprobar que el catálogo de demostración tiene ocho títulos con identificadores únicos y que el repositorio de series devuelve temporadas para una serie conocida y una lista vacía para un identificador desconocido. Esta separación deja una frontera clara para integrar más adelante una fuente de catálogo autorizada sin acoplar las pantallas a su implementación.
+
+Las pruebas todavía deben ejecutarse en Gradle/CI. Durante la revisión se corrigió el tipo de la colección de temporadas para que utilice el modelo compartido `Season`.
