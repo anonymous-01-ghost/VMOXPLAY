@@ -26,6 +26,7 @@ import com.appsmarttechnology.vmoxplay.data.demo.demoSeriesSeasons
 import com.appsmarttechnology.vmoxplay.data.catalog.CatalogFilters
 import com.appsmarttechnology.vmoxplay.data.catalog.CatalogSearch
 import com.appsmarttechnology.vmoxplay.data.model.CatalogTitle
+import com.appsmarttechnology.vmoxplay.ui.player.DemoPlayerScreen
 
 private val accent = Color(0xFF68D8D0)
 private val page = Color(0xFF080B12)
@@ -41,6 +42,7 @@ fun HomeScreen() {
     var category by remember { mutableStateOf("Todo") }
     var query by remember { mutableStateOf("") }
     var openedId by remember { mutableStateOf<String?>(null) }
+    var showDemoPlayer by remember { mutableStateOf(false) }
     var favorites by remember { mutableStateOf(prefs.getStringSet("favorites", mutableSetOf<String>()).orEmpty().toSet()) }
     var history by remember {
         mutableStateOf(prefs.getString("history", "").orEmpty().split("||").filter { it.isNotBlank() }.distinct())
@@ -78,7 +80,8 @@ fun HomeScreen() {
         }
     ) { padding ->
         when {
-            opened != null -> DetailsScreen(opened, opened.id in favorites, { toggleFavorite(opened) }, { openedId = null }, Modifier.padding(padding))
+            showDemoPlayer -> DemoPlayerScreen(onBack = { showDemoPlayer = false })
+            opened != null -> DetailsScreen(opened, opened.id in favorites, { toggleFavorite(opened) }, { openedId = null }, { showDemoPlayer = true }, Modifier.padding(padding))
             tab == "Buscar" -> SearchScreen(query, { query = it }, ::openTitle, Modifier.padding(padding))
             tab == "Favoritos" -> FavoritesScreen(favoriteItems, ::openTitle, ::toggleFavorite, Modifier.padding(padding))
             tab == "Mi espacio" -> MySpaceScreen(historyItems, ::openTitle, {
@@ -296,7 +299,7 @@ private fun MediaRow(item: CatalogTitle, onClick: () -> Unit) {
 }
 
 @Composable
-private fun DetailsScreen(item: CatalogTitle, isFavorite: Boolean, onFavorite: () -> Unit, onBack: () -> Unit, modifier: Modifier = Modifier) {
+private fun DetailsScreen(item: CatalogTitle, isFavorite: Boolean, onFavorite: () -> Unit, onBack: () -> Unit, onPlayDemo: () -> Unit, modifier: Modifier = Modifier) {
     var selectedSeason by remember(item.id) { mutableStateOf(1) }
     val seasons = demoSeriesSeasons[item.id].orEmpty()
     val visibleSeason = seasons.firstOrNull { it.number == selectedSeason } ?: seasons.firstOrNull()
@@ -356,17 +359,14 @@ private fun DetailsScreen(item: CatalogTitle, isFavorite: Boolean, onFavorite: (
         }
         Spacer(Modifier.height(10.dp))
         Button(
-            onClick = {}, enabled = false,
+            onClick = onPlayDemo,
             modifier = Modifier.fillMaxWidth().height(50.dp),
-            colors = ButtonDefaults.buttonColors(
-                disabledContainerColor = Color(0xFF1A2634),
-                disabledContentColor = Color(0xFF7E8CA0)
-            ),
+            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1A3440), contentColor = accent),
             shape = RoundedCornerShape(14.dp)
         ) {
-            Text("▶   Reproducción de prueba pendiente", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            Text("▶   Probar reproductor con vídeo de muestra", fontWeight = FontWeight.Bold, fontSize = 12.sp)
         }
-        Text("La reproducción se habilitará con recursos de prueba autorizados.", color = Color(0xFF78869A), fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp))
+        Text("Se abrirá un clip de prueba independiente; no es el contenido de esta ficha.", color = Color(0xFF78869A), fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp))
     }
 }
 
