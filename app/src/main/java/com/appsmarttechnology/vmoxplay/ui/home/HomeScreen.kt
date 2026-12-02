@@ -420,7 +420,7 @@ private fun SettingsScreen(
             ) {
                 Column(Modifier.weight(1f)) {
                     Text("Reproducir siguiente episodio", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Preferencia para el reproductor cuando esté integrado.", color = muted, fontSize = 11.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 5.dp))
+                    Text("Preferencia guardada para cuando se active la reproducción continua de episodios.", color = muted, fontSize = 11.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 5.dp))
                 }
                 Switch(checked = autoNextEpisode, onCheckedChange = onAutoNextChange)
             }
@@ -445,7 +445,7 @@ private fun SettingsScreen(
                 Text("Acerca de VMOX PLAY", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 Text("Versión 1.0 · Etapa inicial", color = accent, fontSize = 11.sp, modifier = Modifier.padding(top = 7.dp))
                 Text(
-                    "El catálogo y los episodios visibles actualmente son datos de demostración. Las fuentes y la reproducción se incorporarán después de validar la aplicación base.",
+                    "El catálogo y los episodios visibles actualmente son datos de demostración. El reproductor ya cuenta con un clip técnico de prueba; las fuentes de contenido se conectarán únicamente después de validar la aplicación base.",
                     color = muted, fontSize = 11.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 10.dp)
                 )
                 Text("Tus favoritos y tu historial se almacenan localmente en este dispositivo.", color = muted, fontSize = 11.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 8.dp))
