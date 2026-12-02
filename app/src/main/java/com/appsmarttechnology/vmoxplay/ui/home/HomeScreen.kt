@@ -89,7 +89,7 @@ fun HomeScreen() {
 }
 
 @Composable
-private fun HomeContent(category: String, onCategory: (String) -> Unit, onSearch: () -> Unit, onOpen: (CatalogTitle) -> Unit, modifier: Modifier = Modifier) {
+private fun HomeContent(category: String, onCategory: (String) -> Unit, onSearch: () -> Unit, onOpen: (CatalogTitle) -> Unit, onSettings: () -> Unit, modifier: Modifier = Modifier) {
     val matches = CatalogFilters.filterByCategory(demoCatalog, category)
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -235,7 +235,7 @@ private fun FavoritesScreen(items: List<CatalogTitle>, onOpen: (CatalogTitle) ->
 }
 
 @Composable
-private fun MySpaceScreen(items: List<CatalogTitle>, onOpen: (CatalogTitle) -> Unit, onClear: () -> Unit, modifier: Modifier = Modifier) {
+private fun MySpaceScreen(items: List<CatalogTitle>, onOpen: (CatalogTitle) -> Unit, onClear: () -> Unit, onSettings: () -> Unit, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxSize().padding(horizontal = 20.dp).verticalScroll(rememberScrollState())) {
         Spacer(Modifier.height(24.dp))
         Text("Mi espacio", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
@@ -366,6 +366,87 @@ private fun EpisodeRow(episode: com.appsmarttechnology.vmoxplay.data.demo.DemoEp
             Text(episode.duration, color = accent, fontSize = 10.sp, modifier = Modifier.padding(top = 3.dp))
             Text(episode.synopsis, color = muted, fontSize = 10.sp, lineHeight = 14.sp, modifier = Modifier.padding(top = 5.dp))
         }
+    }
+}
+
+
+@Composable
+private fun SettingsScreen(
+    autoNextEpisode: Boolean,
+    onAutoNextChange: (Boolean) -> Unit,
+    onClearFavorites: () -> Unit,
+    onClearHistory: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var showClearDialog by remember { mutableStateOf(false) }
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+        Spacer(Modifier.height(24.dp))
+        Text("Ajustes", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+        Text("Configura tu experiencia en VMOX PLAY.", color = muted, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp, bottom = 22.dp))
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = panel),
+            shape = RoundedCornerShape(16.dp)
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Reproducir siguiente episodio", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Preferencia para el reproductor cuando esté integrado.", color = muted, fontSize = 11.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 5.dp))
+                }
+                Switch(checked = autoNextEpisode, onCheckedChange = onAutoNextChange)
+            }
+        }
+        Spacer(Modifier.height(22.dp))
+        Text("DATOS LOCALES", color = accent, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+        Spacer(Modifier.height(10.dp))
+        OutlinedButton(
+            onClick = { showClearDialog = true },
+            modifier = Modifier.fillMaxWidth(),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFE5A0A0))
+        ) {
+            Text("Borrar favoritos e historial")
+        }
+        Spacer(Modifier.height(22.dp))
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF142332)),
+            shape = RoundedCornerShape(16.dp)
+        ) {
+            Column(Modifier.padding(16.dp)) {
+                Text("Acerca de VMOX PLAY", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                Text("Versión 1.0 · Etapa inicial", color = accent, fontSize = 11.sp, modifier = Modifier.padding(top = 7.dp))
+                Text(
+                    "El catálogo y los episodios visibles actualmente son datos de demostración. Las fuentes y la reproducción se incorporarán después de validar la aplicación base.",
+                    color = muted, fontSize = 11.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 10.dp)
+                )
+                Text("Tus favoritos y tu historial se almacenan localmente en este dispositivo.", color = muted, fontSize = 11.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 8.dp))
+            }
+        }
+        Spacer(Modifier.height(28.dp))
+    }
+
+    if (showClearDialog) {
+        AlertDialog(
+            onDismissRequest = { showClearDialog = false },
+            title = { Text("Borrar datos locales") },
+            text = { Text("Se eliminarán todos tus favoritos y el historial guardado en este dispositivo. Esta acción no se puede deshacer.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    onClearFavorites()
+                    onClearHistory()
+                    showClearDialog = false
+                }) { Text("Borrar", color = Color(0xFFE39A9A)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearDialog = false }) { Text("Cancelar") }
+            },
+            containerColor = Color(0xFF182333),
+            titleContentColor = Color.White,
+            textContentColor = Color(0xFFB7C1D0)
+        )
     }
 }
 
