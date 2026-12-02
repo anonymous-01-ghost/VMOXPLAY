@@ -9,5 +9,6 @@ data class CatalogTitle(
     val type: String,
     val startColor: Long,
     val endColor: Long,
-    val initial: String
+    val initial: String,
+    val synopsis: String = "Sinopsis pendiente de conectar al catálogo."
 )
