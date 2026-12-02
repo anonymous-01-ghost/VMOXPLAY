@@ -262,3 +262,14 @@ Se añadió la pantalla **Ajustes**, accesible desde la navegación inferior, de
 También se extrajo la búsqueda a `data/catalog/CatalogSearch.kt`. Ahora busca por título, género, tipo y año, ignora mayúsculas/minúsculas y espacios sobrantes. Se añadieron pruebas unitarias para búsquedas vacías, título, género, tipo y año.
 
 La pantalla de ajustes y la navegación se verificaron por inspección del archivo guardado. La ejecución completa de Gradle, Compose y JUnit sigue pendiente de un resultado de GitHub Actions; todavía no hay una APK verificada.
+
+
+## 14. Primer reproductor integrado — 2 de diciembre de 2026
+
+Se incorporó la primera pantalla de reproducción con **AndroidX Media3 / ExoPlayer 1.11.1**, versión estable indicada en la documentación oficial consultada. Se añadieron las dependencias `media3-exoplayer`, `media3-ui` y `lifecycle-runtime-compose`, además del permiso de Internet para cargar el clip de prueba.
+
+La ficha de cada título ofrece ahora **Probar reproductor con vídeo de muestra**. Abre una pantalla separada con controles de reproducción, pausa y búsqueda, gestión del ciclo de vida (pausa al salir de la app y reanudación si estaba reproduciendo), liberación del reproductor al abandonar la pantalla y opción de reintento si falla la carga.
+
+El vídeo de prueba es Big Buck Bunny, identificado en pantalla como clip independiente de demostración y atribuido a Blender Foundation bajo Creative Commons Attribution 3.0. No se presenta como la película o serie seleccionada. El reproductor no está conectado a fuentes de películas o series reales.
+
+**Pendiente de validar:** la resolución de dependencias, compilación Android, reproducción en dispositivo y ejecución de pruebas deben confirmarse mediante Android Studio o GitHub Actions. La consulta de ejecuciones todavía no devuelve una ejecución para los commits recientes; por tanto, no se afirma que la APK esté compilada.
