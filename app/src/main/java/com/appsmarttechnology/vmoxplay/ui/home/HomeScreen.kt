@@ -288,7 +288,7 @@ private fun DetailsScreen(item: CatalogTitle, isFavorite: Boolean, onFavorite: (
         Text("★ " + item.rating, color = Color(0xFFFFD477), fontSize = 12.sp, modifier = Modifier.padding(top = 7.dp))
         Spacer(Modifier.height(18.dp))
         Text(
-            "Ficha de demostración. La sinopsis y los metadatos definitivos se cargarán al conectar el catálogo.",
+            item.synopsis,
             color = Color(0xFFB5C0CE), fontSize = 14.sp, lineHeight = 21.sp
         )
 
