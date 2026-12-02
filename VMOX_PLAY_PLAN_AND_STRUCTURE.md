@@ -282,3 +282,14 @@ Se añadieron contratos independientes para `CatalogRepository` y `SeriesReposit
 Se añadieron pruebas unitarias para comprobar que el catálogo de demostración tiene ocho títulos con identificadores únicos y que el repositorio de series devuelve temporadas para una serie conocida y una lista vacía para un identificador desconocido. Esta separación deja una frontera clara para integrar más adelante una fuente de catálogo autorizada sin acoplar las pantallas a su implementación.
 
 Las pruebas todavía deben ejecutarse en Gradle/CI. Durante la revisión se corrigió el tipo de la colección de temporadas para que utilice el modelo compartido `Season`.
+
+
+## 16. Repositorios de catálogo y series — 2 de diciembre de 2026
+
+- La pantalla de inicio y búsqueda reciben el catálogo a través de `CatalogRepository`, actualmente implementado por `DemoCatalogRepository`.
+- Las fichas de series reciben temporadas a través de `SeriesRepository`, actualmente implementado por `DemoSeriesRepository`.
+- Los modelos compartidos `Season` y `Episode` se encuentran en `data/model/SeriesSeason.kt`.
+- Se agregaron pruebas para el tamaño e identificadores del catálogo, temporadas conocidas y series desconocidas.
+- La UI ya no importa directamente las listas ficticias de películas/series: utiliza las implementaciones de repositorio.
+
+La aplicación queda preparada para sustituir el proveedor de demostración por otra fuente de catálogo, sin acoplar la interfaz a esa fuente. Esto no crea todavía VMOX Library ni una conexión de red.
