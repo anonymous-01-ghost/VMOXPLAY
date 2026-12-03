@@ -36,21 +36,18 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 
-private const val DEMO_VIDEO_URL =
-    "https://storage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4"
-
 @Composable
-fun DemoPlayerScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
+fun DemoPlayerScreen(url: String, title: String, onBack: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var playbackError by remember { mutableStateOf<String?>(null) }
 
     val player = remember(context) {
         ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(DEMO_VIDEO_URL))
+            setMediaItem(MediaItem.fromUri(url))
             addListener(object : Player.Listener {
                 override fun onPlayerError(error: PlaybackException) {
-                    playbackError = "No se pudo cargar el vídeo de muestra. Comprueba tu conexión e inténtalo de nuevo."
+                    playbackError = "No se pudo cargar este archivo. Comprueba tu conexión e inténtalo de nuevo."
                 }
             })
             prepare()
@@ -91,9 +88,9 @@ fun DemoPlayerScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
             Text("‹  Volver", color = Color(0xFF68D8D0))
         }
         Spacer(Modifier.height(22.dp))
-        Text("Reproductor de prueba", style = MaterialTheme.typography.headlineSmall, color = Color.White)
+        Text(title, style = MaterialTheme.typography.headlineSmall, color = Color.White)
         Text(
-            "Big Buck Bunny · vídeo de muestra",
+            "Internet Archive · archivo de licencia abierta",
             color = Color(0xFF68D8D0),
             modifier = Modifier.padding(top = 7.dp)
         )
@@ -124,11 +121,11 @@ fun DemoPlayerScreen(onBack: () -> Unit, modifier: Modifier = Modifier) {
         }
         Spacer(Modifier.height(18.dp))
         Text(
-            "Este clip es únicamente una prueba técnica del reproductor; no corresponde a la película o serie seleccionada en el catálogo.",
+            "Reproducción del archivo asociado al título seleccionado.",
             color = Color(0xFF9BA8B9)
         )
         Text(
-            "Big Buck Bunny · Blender Foundation · Creative Commons Attribution 3.0",
+            "Fuente: Internet Archive · revisa la licencia indicada en la ficha del elemento.",
             color = Color(0xFF748297),
             modifier = Modifier.padding(top = 10.dp)
         )
