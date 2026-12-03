@@ -335,6 +335,21 @@ Se comenzó la integración del artefacto independiente sin eliminar el catálog
 - Se agregaron pruebas unitarias para mapear películas y series al modelo de UI.
 - El CI instala el paquete de SDK `platforms;android-37.1`, consistente con el `compileSdk` minor API configurado, y ejecuta el wrapper con Bash para evitar el error de permisos de `gradlew`.
 
-**Pendiente de validar:** la ejecución de GitHub Actions debe terminar con éxito para confirmar resolución Gradle, tests, compilación y APK debug. Hasta entonces no se afirma que VMOX PLAY compile con esta integración.
+**Validación confirmada:** GitHub Actions completó correctamente las pruebas unitarias, `assembleDebug` y la carga del APK. La ejecución `47091367684` validó el commit de integración `b314d78160b1407457b16c8361c2261deb7496b9`. La ejecución posterior `47091520430`, que incluye el ajuste de concurrencia del workflow, también terminó con éxito. El artefacto APK Debug de la ejecución de integración se publicó como `vmox-play-debug` (aprox. 14.9 MB).
 
 **Límite funcional actual:** no se ha registrado un adaptador de catálogo de un proveedor real. El puente y el transporte ya están preparados, pero la interfaz continúa mostrando datos ficticios de demostración. Solo se conectarán proveedores con acceso de catálogo y reproducción documentado o autorizado; no se añadirá un mecanismo para eludir DRM, autenticación, controles de acceso o restricciones geográficas.
+
+
+## 20. Guía de adaptadores de proveedores — 3 de diciembre de 2026
+
+Se añadió en MOV-ENGINEE el documento `docs/PROVIDER_ADAPTER_GUIDE.md`. Define los requisitos para integrar una fuente de catálogo mediante interfaces documentadas o autorizadas:
+
+- Información técnica y permisos que deben obtenerse antes de escribir un adaptador.
+- Implementación de `MediaSource` y separación de URL builders y parser.
+- Registro desde la aplicación Android con una lista explícita de hosts permitidos.
+- Separación entre acceso al catálogo y resolución de reproducción.
+- Lista de pruebas para paginación, errores, datos malformados, límites y protección de credenciales.
+
+También se actualizó el README de MOV-ENGINEE para reflejar la integración real y los resultados de CI. No se añadió un proveedor concreto ni se inventaron endpoints: el catálogo visible de VMOX PLAY sigue siendo demostrativo hasta disponer de una interfaz de proveedor autorizada.
+
+**Siguiente fase técnica:** implementar y probar un adaptador concreto únicamente cuando se disponga de documentación oficial o autorización del proveedor. Después se podrá conectar la búsqueda a la UI sin sustituir ni romper el catálogo demo existente.
