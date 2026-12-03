@@ -1,6 +1,8 @@
 package com.appsmarttechnology.vmoxplay.data.engine
 
 import com.appsmarttechnology.vmoxplay.data.model.CatalogTitle
+import com.appsmarttechnology.vmoxplay.data.model.Episode as AppEpisode
+import com.appsmarttechnology.vmoxplay.data.model.Season as AppSeason
 import com.vmox.enginee.VMOXLibrary
 import com.vmox.enginee.model.CatalogItem
 import com.vmox.enginee.model.CatalogQuery
@@ -18,6 +20,11 @@ import com.vmox.enginee.playback.PlaybackAsset
 data class EngineCatalogEntry(
     val title: CatalogTitle,
     val sourceItem: CatalogItem
+)
+
+data class EngineCatalogDetails(
+    val title: CatalogTitle,
+    val seasons: List<AppSeason>
 )
 
 /**
@@ -51,8 +58,8 @@ class MovEngineeCatalogRepository(
         }
     }
 
-    suspend fun details(entry: EngineCatalogEntry): MediaDetails? =
-        engine.details(entry.sourceItem)
+    suspend fun details(entry: EngineCatalogEntry): EngineCatalogDetails? =
+        engine.details(entry.sourceItem)?.toAppDetails()
 
     suspend fun playback(
         entry: EngineCatalogEntry,
@@ -82,4 +89,27 @@ internal fun CatalogItem.toCatalogTitle(): CatalogTitle {
         synopsis = description?.takeIf { it.isNotBlank() }
             ?: "Sin sinopsis disponible."
     )
+}
+
+internal fun MediaDetails.toAppDetails(): EngineCatalogDetails {
+    val enrichedTitle = item.toCatalogTitle().copy(
+        synopsis = synopsis?.takeIf { it.isNotBlank() }
+            ?: item.description?.takeIf { it.isNotBlank() }
+            ?: "Sin sinopsis disponible."
+    )
+    val appSeasons = seasons.map { season ->
+        AppSeason(
+            number = season.number,
+            episodes = season.episodes.map { episode ->
+                AppEpisode(
+                    number = episode.number,
+                    name = episode.title,
+                    duration = "Duración no disponible",
+                    synopsis = episode.description?.takeIf { it.isNotBlank() }
+                        ?: "Sin descripción disponible."
+                )
+            }
+        )
+    }
+    return EngineCatalogDetails(title = enrichedTitle, seasons = appSeasons)
 }
