@@ -57,6 +57,7 @@ fun HomeScreen() {
     var playbackMessage by remember { mutableStateOf<String?>(null) }
     var isLoading by remember { mutableStateOf(false) }
     var catalogError by remember { mutableStateOf<String?>(null) }
+    var detailSeasons by remember { mutableStateOf(emptyList<Season>()) }
     var favorites by remember { mutableStateOf(prefs.getStringSet("favorites", mutableSetOf<String>()).orEmpty().toSet()) }
     var history by remember {
         mutableStateOf(prefs.getString("history", "").orEmpty().split("||").filter { it.isNotBlank() }.distinct())
@@ -79,6 +80,22 @@ fun HomeScreen() {
             } finally {
                 isLoading = false
             }
+        }
+    }
+
+    LaunchedEffect(openedId, entries) {
+        detailSeasons = emptyList()
+        val selectedEntry = openedId?.let { entries[it] } ?: return@LaunchedEffect
+        try {
+            val details = repository.details(selectedEntry)
+            if (details != null) {
+                catalog = catalog.map { current ->
+                    if (current.id == selectedEntry.title.id) details.title else current
+                }
+                detailSeasons = details.seasons
+            }
+        } catch (_: Exception) {
+            // Keep search metadata visible if the provider's details endpoint is unavailable.
         }
     }
 
@@ -157,7 +174,7 @@ fun HomeScreen() {
                 opened,
                 opened.id in favorites,
                 { toggleFavorite(opened) },
-                emptyList(),
+                detailSeasons,
                 { openedId = null },
                 { playTitle(opened) },
                 playbackMessage,
@@ -185,13 +202,13 @@ fun HomeScreen() {
                 },
                 modifier = Modifier.padding(padding)
             )
-            else -> HomeContent(catalog, category, { category = it }, { tab = "Buscar" }, ::openTitle, { tab = "Ajustes" }, Modifier.padding(padding))
+            else -> HomeContent(catalog, category, { category = it }, { tab = "Buscar" }, ::openTitle, { tab = "Ajustes" }, isLoading, catalogError, Modifier.padding(padding))
         }
     }
 }
 
 @Composable
-private fun HomeContent(titles: List<CatalogTitle>, category: String, onCategory: (String) -> Unit, onSearch: () -> Unit, onOpen: (CatalogTitle) -> Unit, onSettings: () -> Unit, modifier: Modifier = Modifier) {
+private fun HomeContent(titles: List<CatalogTitle>, category: String, onCategory: (String) -> Unit, onSearch: () -> Unit, onOpen: (CatalogTitle) -> Unit, onSettings: () -> Unit, isLoading: Boolean, error: String?, modifier: Modifier = Modifier) {
     val matches = CatalogFilters.filterByCategory(titles, category)
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Row(Modifier.fillMaxWidth().padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -224,6 +241,10 @@ private fun HomeContent(titles: List<CatalogTitle>, category: String, onCategory
                 )
             }
         }
+        if (isLoading && titles.isEmpty()) {
+            CircularProgressIndicator(color = accent, modifier = Modifier.padding(24.dp))
+        }
+        error?.let { Text(it, color = Color(0xFFFFA4A4), fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) }
         val movies = matches.filter { it.type == "Película" }
         val series = matches.filter { it.type == "Serie" }
         SectionHeader("Películas", "Buscar", onSearch)
@@ -292,7 +313,7 @@ private fun HeroBanner(item: CatalogTitle?, onClick: () -> Unit, modifier: Modif
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                item?.let { "${it.year} · ${it.genre} · ${it.type}" } ?: "Catálogo de demostración",
+                item?.let { "${it.year} · ${it.genre} · ${it.type}" } ?: "Catálogo de películas abiertas",
                 color = Color(0xFFBEC8D4),
                 fontSize = 9.sp,
                 modifier = Modifier.padding(top = 5.dp),
