@@ -60,7 +60,7 @@ class MovEngineeCatalogRepository(
     ): PlaybackAsset? = engine.playback(entry.sourceItem, episodeId)
 }
 
-private fun CatalogItem.toCatalogTitle(): CatalogTitle {
+internal fun CatalogItem.toCatalogTitle(): CatalogTitle {
     val colors = when (kind) {
         MediaKind.MOVIE -> 0xFF31566A to 0xFF172B42
         MediaKind.SERIES -> 0xFF62506F to 0xFF25253D
