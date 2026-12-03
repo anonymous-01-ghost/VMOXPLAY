@@ -321,3 +321,20 @@ La documentación oficial de Android describe esta sintaxis para fijar un nivel 
 El registro también muestra una advertencia separada: el NDK local 28.2.13676358 carece de `source.properties`. No es la causa del fallo AAR actual y debe revisarse si persiste después de resolver el SDK de compilación.
 
 **Estado:** corrección de configuración guardada; compilación completa y APK todavía pendientes de una nueva ejecución verificable.
+
+
+## 19. Inicio de integración de MOV-ENGINEE — 3 de diciembre de 2026
+
+Se comenzó la integración del artefacto independiente sin eliminar el catálogo local de demostración ni cambiar el reproductor existente:
+
+- La dependencia Android de MOV-ENGINEE está declarada mediante JitPack y fijada al commit verificado `8521ca3409a0e6c164858b04e820a4264fdd824c`.
+- El POM Android y el AAR de esa versión fueron recuperados desde JitPack; el AAR descargado (41,442 bytes) pasó la validación de integridad ZIP.
+- Se añadió `data/engine/MovEngineeCatalogRepository.kt`, que convierte los elementos normalizados del motor al modelo `CatalogTitle` de la app, conservando el elemento de origen para detalles y resolución de reproducción.
+- Se añadió `data/engine/AndroidProviderHttpTransport.kt`: ejecuta peticiones en IO, establece timeouts, limita cuerpos a 4 MB y desactiva redirecciones automáticas.
+- Se añadió `MovEngineeRuntime` para crear clientes HTTPS con lista explícita de hosts y el repositorio a partir de adaptadores registrados.
+- Se agregaron pruebas unitarias para mapear películas y series al modelo de UI.
+- El CI instala el paquete de SDK `platforms;android-37.1`, consistente con el `compileSdk` minor API configurado, y ejecuta el wrapper con Bash para evitar el error de permisos de `gradlew`.
+
+**Pendiente de validar:** la ejecución de GitHub Actions debe terminar con éxito para confirmar resolución Gradle, tests, compilación y APK debug. Hasta entonces no se afirma que VMOX PLAY compile con esta integración.
+
+**Límite funcional actual:** no se ha registrado un adaptador de catálogo de un proveedor real. El puente y el transporte ya están preparados, pero la interfaz continúa mostrando datos ficticios de demostración. Solo se conectarán proveedores con acceso de catálogo y reproducción documentado o autorizado; no se añadirá un mecanismo para eludir DRM, autenticación, controles de acceso o restricciones geográficas.
