@@ -1,0 +1,85 @@
+package com.appsmarttechnology.vmoxplay.data.engine
+
+import com.appsmarttechnology.vmoxplay.data.model.CatalogTitle
+import com.vmox.enginee.VMOXLibrary
+import com.vmox.enginee.model.CatalogItem
+import com.vmox.enginee.model.CatalogQuery
+import com.vmox.enginee.model.MediaKind
+import com.vmox.enginee.model.MediaDetails
+import com.vmox.enginee.playback.PlaybackAsset
+
+/**
+ * Keeps MOV-ENGINEE types out of the Compose layer while preserving the
+ * original engine item for details and authorized playback resolution.
+ *
+ * Register only provider adapters that use documented or otherwise
+ * provider-authorized catalog/playback interfaces.
+ */
+data class EngineCatalogEntry(
+    val title: CatalogTitle,
+    val sourceItem: CatalogItem
+)
+
+/**
+ * Adapter between the MOV-ENGINEE library and VMOX PLAY's existing catalog model.
+ *
+ * This repository does not invent a provider or endpoint. Its VMOXLibrary must
+ * be constructed with real MediaSource adapters before search can return results.
+ */
+class MovEngineeCatalogRepository(
+    private val engine: VMOXLibrary
+) {
+    fun availableSources() = engine.availableSources()
+
+    suspend fun search(
+        query: String,
+        page: Int = 1,
+        pageSize: Int = 20
+    ): List<EngineCatalogEntry> {
+        val normalizedQuery = query.trim().takeIf { it.isNotEmpty() }
+        return engine.search(
+            CatalogQuery(
+                text = normalizedQuery,
+                page = page,
+                pageSize = pageSize
+            )
+        ).flatMap { it.items }.map { item ->
+            EngineCatalogEntry(
+                title = item.toCatalogTitle(),
+                sourceItem = item
+            )
+        }
+    }
+
+    suspend fun details(entry: EngineCatalogEntry): MediaDetails? =
+        engine.details(entry.sourceItem)
+
+    suspend fun playback(
+        entry: EngineCatalogEntry,
+        episodeId: String? = null
+    ): PlaybackAsset? = engine.playback(entry.sourceItem, episodeId)
+}
+
+private fun CatalogItem.toCatalogTitle(): CatalogTitle {
+    val colors = when (kind) {
+        MediaKind.MOVIE -> 0xFF31566A to 0xFF172B42
+        MediaKind.SERIES -> 0xFF62506F to 0xFF25253D
+    }
+
+    return CatalogTitle(
+        id = "$sourceId:$id",
+        name = title,
+        year = releaseYear?.toString() ?: "—",
+        genre = genres.joinToString(" · ").ifBlank { "General" },
+        rating = "—",
+        type = when (kind) {
+            MediaKind.MOVIE -> "Película"
+            MediaKind.SERIES -> "Serie"
+        },
+        startColor = colors.first,
+        endColor = colors.second,
+        initial = title.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?",
+        synopsis = description?.takeIf { it.isNotBlank() }
+            ?: "Sin sinopsis disponible."
+    )
+}
