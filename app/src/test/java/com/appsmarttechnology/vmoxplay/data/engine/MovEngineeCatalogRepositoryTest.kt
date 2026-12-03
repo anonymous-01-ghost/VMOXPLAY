@@ -97,7 +97,7 @@ class MovEngineeCatalogRepositoryTest {
     }
 
     @Test
-    fun searchPassesTheUserQueryAndRequestedPageToMovEnginee() = runBlocking {
+    fun searchUsesDirectMovEngineeResultsAndPaginatesMatchesLocally() = runBlocking {
         val source = FakeMediaSource(
             listOf(
                 movie("matrix-1", "The Matrix"),
@@ -110,10 +110,29 @@ class MovEngineeCatalogRepositoryTest {
         val results = repository.search("  matrix  ", page = 2, pageSize = 1)
 
         assertEquals(1, source.searchCalls)
-        assertEquals("matrix", source.lastQuery?.text)
-        assertEquals(2, source.lastQuery?.page)
-        assertEquals(1, source.lastQuery?.pageSize)
+        assertEquals("matrix", source.receivedQueries.single().text)
+        assertEquals(1, source.receivedQueries.single().page)
+        assertEquals(100, source.receivedQueries.single().pageSize)
         assertEquals(listOf("The Matrix Reloaded"), results.map { it.title.name })
+    }
+
+    @Test
+    fun searchFallsBackToMovEngineeCatalogWhenDirectSearchHasNoItems() = runBlocking {
+        val source = FakeMediaSource(
+            catalog = listOf(
+                movie("matrix-1", "The Matrix"),
+                movie("other-1", "Another Film")
+            ),
+            returnEmptyForTextQuery = true
+        )
+        val repository = repository(source)
+
+        val results = repository.search("matrix")
+
+        assertEquals(2, source.searchCalls)
+        assertEquals("matrix", source.receivedQueries.first().text)
+        assertEquals(null, source.receivedQueries.last().text)
+        assertEquals(listOf("The Matrix"), results.map { it.title.name })
     }
 
     @Test
@@ -128,8 +147,9 @@ class MovEngineeCatalogRepositoryTest {
 
         val results = repository.search("title-that-does-not-exist")
 
-        assertEquals(1, source.searchCalls)
-        assertEquals("title-that-does-not-exist", source.lastQuery?.text)
+        assertEquals(2, source.searchCalls)
+        assertEquals("title-that-does-not-exist", source.receivedQueries.first().text)
+        assertEquals(null, source.receivedQueries.last().text)
         assertEquals(0, results.size)
     }
 
@@ -146,18 +166,20 @@ class MovEngineeCatalogRepositoryTest {
     )
 
     private class FakeMediaSource(
-        private val catalog: List<CatalogItem>
+        private val catalog: List<CatalogItem>,
+        private val returnEmptyForTextQuery: Boolean = false
     ) : MediaSource {
         override val id = "test-source"
         override val displayName = "Test source"
-        var lastQuery: CatalogQuery? = null
-            private set
-        var searchCalls: Int = 0
-            private set
+        val receivedQueries = mutableListOf<CatalogQuery>()
+        val searchCalls: Int
+            get() = receivedQueries.size
 
         override suspend fun search(query: CatalogQuery): CatalogPage {
-            lastQuery = query
-            searchCalls += 1
+            receivedQueries += query
+            if (returnEmptyForTextQuery && !query.text.isNullOrBlank()) {
+                return CatalogPage(emptyList(), query.page, false)
+            }
 
             val matches = catalog.filter { item ->
                 query.text.isNullOrBlank() ||
