@@ -41,7 +41,7 @@ private val categoryOptions = listOf("Todo", "Películas")
 @Composable
 fun HomeScreen() {
     val context = LocalContext.current
-    val repository = remember { MovEngineeRuntime.flmsFreeRepository() }
+    val repository = remember(context) { MovEngineeRuntime.flmsFreeRepository(context) }
     val scope = rememberCoroutineScope()
     val prefs = remember(context) { context.getSharedPreferences("vmox_user_library", Context.MODE_PRIVATE) }
     var catalog by remember { mutableStateOf(emptyList<CatalogTitle>()) }

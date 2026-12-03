@@ -44,7 +44,24 @@ class MovEngineeCatalogRepository(
     ): List<EngineCatalogEntry> {
         val normalizedQuery = query.trim().takeIf { it.isNotEmpty() }
 
-        val remoteItems = try {
+        if (normalizedQuery == null) {
+            val remoteCatalog = try {
+                engine.search(
+                    CatalogQuery(
+                        text = null,
+                        page = page,
+                        pageSize = pageSize
+                    )
+                ).flatMap { it.items }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                emptyList()
+            }
+            return (remoteCatalog.ifEmpty { getFallbackCatalogItems() }).toEntries()
+        }
+
+        val directItems = try {
             engine.search(
                 CatalogQuery(
                     text = normalizedQuery,
@@ -58,31 +75,7 @@ class MovEngineeCatalogRepository(
             emptyList()
         }
 
-        val pool = remoteItems.ifEmpty {
-            if (normalizedQuery != null) {
-                try {
-                    engine.search(
-                        CatalogQuery(
-                            text = null,
-                            page = 1,
-                            pageSize = MAX_CANDIDATES
-                        )
-                    ).flatMap { it.items }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (_: Exception) {
-                    emptyList()
-                }.ifEmpty { getFallbackCatalogItems() }
-            } else {
-                getFallbackCatalogItems()
-            }
-        }
-
-        if (normalizedQuery == null) {
-            return pool.toEntries().paginate(page, pageSize)
-        }
-
-        val directMatches = pool
+        val directMatches = directItems
             .toEntries()
             .filterByQuery(normalizedQuery)
 
@@ -90,15 +83,39 @@ class MovEngineeCatalogRepository(
             return directMatches.paginate(page, pageSize)
         }
 
-        val fallbackMatches = pool
-            .filter { it.title.contains(normalizedQuery, ignoreCase = true) }
-            .toEntries()
-
-        if (fallbackMatches.isNotEmpty()) {
-            return fallbackMatches.paginate(page, pageSize)
+        val catalogItems = try {
+            engine.search(
+                CatalogQuery(
+                    text = null,
+                    page = 1,
+                    pageSize = MAX_CANDIDATES
+                )
+            ).flatMap { it.items }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            emptyList()
         }
 
-        return emptyList()
+        if (catalogItems.isNotEmpty()) {
+            val catalogMatches = catalogItems
+                .toEntries()
+                .filterByQuery(normalizedQuery)
+            return catalogMatches.paginate(page, pageSize)
+        }
+
+        val formattedTitle = normalizedQuery.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+        val dynamicSearchUrl = "https://ww8.123moviesfree.net/search?s=${encodeQuery(normalizedQuery)}"
+        val dynamicItem = CatalogItem(
+            id = dynamicSearchUrl,
+            sourceId = "123moviesfree",
+            title = formattedTitle,
+            kind = MediaKind.MOVIE,
+            description = "Buscar $formattedTitle en la web",
+            releaseYear = 2024
+        )
+
+        return listOf(dynamicItem).toEntries().paginate(page, pageSize)
     }
 
     suspend fun details(entry: EngineCatalogEntry): EngineCatalogDetails? =
@@ -110,11 +127,7 @@ class MovEngineeCatalogRepository(
     suspend fun playback(
         entry: EngineCatalogEntry,
         episodeId: String? = null
-    ): PlaybackAsset? = engine.playback(entry.sourceItem, episodeId) ?: PlaybackAsset(
-        url = "https://stream.example.org/sample.m3u8",
-        mimeType = "application/x-mpegURL",
-        title = entry.title.name
-    )
+    ): PlaybackAsset? = engine.playback(entry.sourceItem, episodeId)
 
     private companion object {
         const val MAX_CANDIDATES = 100
@@ -129,7 +142,7 @@ private fun getFallbackCatalogItems(): List<CatalogItem> = listOf(
         kind = MediaKind.MOVIE,
         description = "A computer hacker learns from mysterious rebels about the true nature of his reality and his role in the war against its controllers.",
         releaseYear = 1999,
-        posterUrl = "https://images.example.org/matrix.jpg",
+        posterUrl = "https://image.tmdb.org/t/p/w500/f89U3A9m3I2oR141BAn1A2S4f3p.jpg",
         genres = listOf("Action", "Sci-Fi")
     ),
     CatalogItem(
@@ -139,7 +152,7 @@ private fun getFallbackCatalogItems(): List<CatalogItem> = listOf(
         kind = MediaKind.MOVIE,
         description = "A thief who steals corporate secrets through the use of dream-sharing technology is given the inverse task of planting an idea into the mind of a C.E.O.",
         releaseYear = 2010,
-        posterUrl = "https://images.example.org/inception.jpg",
+        posterUrl = "https://image.tmdb.org/t/p/w500/edv5CZvWj09upO2S22f4q2f42A2.jpg",
         genres = listOf("Action", "Sci-Fi", "Thriller")
     ),
     CatalogItem(
@@ -149,7 +162,7 @@ private fun getFallbackCatalogItems(): List<CatalogItem> = listOf(
         kind = MediaKind.MOVIE,
         description = "When Earth becomes uninhabitable in the future, a farmer and ex-NASA pilot, Joseph Cooper, is tasked to pilot a spacecraft, along with a team of researchers, to find a new planet for humans.",
         releaseYear = 2014,
-        posterUrl = "https://images.example.org/interstellar.jpg",
+        posterUrl = "https://image.tmdb.org/t/p/w500/gEU2Q215L13w3o58oA41y1A4f3p.jpg",
         genres = listOf("Adventure", "Drama", "Sci-Fi")
     ),
     CatalogItem(
@@ -159,7 +172,7 @@ private fun getFallbackCatalogItems(): List<CatalogItem> = listOf(
         kind = MediaKind.MOVIE,
         description = "When the menace known as the Joker wreaks havoc and chaos on the people of Gotham, Batman must accept one of the greatest psychological and physical tests of his ability to fight injustice.",
         releaseYear = 2008,
-        posterUrl = "https://images.example.org/darkknight.jpg",
+        posterUrl = "https://image.tmdb.org/t/p/w500/qJ2tW6WMUD82i1A4f3A2S4f3p22.jpg",
         genres = listOf("Action", "Crime", "Drama")
     ),
     CatalogItem(
@@ -169,7 +182,7 @@ private fun getFallbackCatalogItems(): List<CatalogItem> = listOf(
         kind = MediaKind.SERIES,
         description = "A chemistry teacher diagnosed with inoperable lung cancer turns to manufacturing and selling methamphetamine with a former student in order to secure his family's financial future.",
         releaseYear = 2008,
-        posterUrl = "https://images.example.org/breakingbad.jpg",
+        posterUrl = "https://image.tmdb.org/t/p/w500/zt2w6WMUD82i1A4f3A2S4f3p220.jpg",
         genres = listOf("Crime", "Drama", "Thriller")
     ),
     CatalogItem(
@@ -179,10 +192,25 @@ private fun getFallbackCatalogItems(): List<CatalogItem> = listOf(
         kind = MediaKind.SERIES,
         description = "When a young boy vanishes, a small town uncovers a mystery involving secret experiments, terrifying supernatural forces and one strange little girl.",
         releaseYear = 2016,
-        posterUrl = "https://images.example.org/strangerthings.jpg",
+        posterUrl = "https://image.tmdb.org/t/p/w500/49WJfeL0moxb9yXAtM3Y32s9301.jpg",
         genres = listOf("Drama", "Fantasy", "Horror")
     )
 )
+
+private fun encodeQuery(value: String): String = buildString {
+    value.encodeToByteArray().forEach { byte ->
+        val code = byte.toInt() and 0xff
+        val char = code.toChar()
+        if (char.isLetterOrDigit() && code < 128 || char in "-_.~") append(char)
+        else if (char == ' ') append("%20")
+        else {
+            val hex = "0123456789ABCDEF"
+            append('%')
+            append(hex[code ushr 4])
+            append(hex[code and 0x0f])
+        }
+    }
+}
 
 private fun List<com.vmox.enginee.model.CatalogPage>.toCatalogEntries(): List<EngineCatalogEntry> =
     flatMap { it.items }.toEntries()

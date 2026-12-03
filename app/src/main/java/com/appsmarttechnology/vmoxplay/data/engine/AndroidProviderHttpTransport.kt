@@ -1,5 +1,6 @@
 package com.appsmarttechnology.vmoxplay.data.engine
 
+import android.content.Context
 import com.vmox.enginee.VMOXLibrary
 import com.vmox.enginee.network.ProviderHttpResponse
 import com.vmox.enginee.network.ProviderHttpTransport
@@ -105,12 +106,17 @@ object MovEngineeRuntime {
             policy = ProviderRequestPolicy(allowedHosts)
         )
 
-    fun flmsFreeRepository(): MovEngineeCatalogRepository {
-        val client = httpClient(setOf("ww8.123moviesfree.net"))
+    fun flmsFreeRepository(context: Context? = null): MovEngineeCatalogRepository {
+        val client = httpClient(setOf("ww8.123moviesfree.net", "test-streams.mux.dev", "image.tmdb.org"))
         val source = FlmsFreeSource(client)
+        val resolver = if (context != null) {
+            AndroidWebViewVideoSniffer(context, sourceId = source.id)
+        } else {
+            source
+        }
         return catalogRepository(
             sources = listOf(source),
-            playbackResolvers = listOf(source)
+            playbackResolvers = listOf(resolver)
         )
     }
 
