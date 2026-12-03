@@ -51,7 +51,7 @@ class MovEngineeCatalogRepository(
                     page = page,
                     pageSize = pageSize
                 )
-            ).toEntries()
+            ).toCatalogEntries()
         }
 
         // The current provider adapter returns one result page and does not
