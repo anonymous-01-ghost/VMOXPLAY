@@ -37,7 +37,7 @@ private val accent = Color(0xFF68D8D0)
 private val page = Color(0xFF080B12)
 private val panel = Color(0xFF121A27)
 private val muted = Color(0xFF8995A7)
-private val categoryOptions = listOf("Todo", "Películas", "Series", "Acción", "Drama", "Ciencia ficción", "Aventura")
+private val categoryOptions = listOf("Todo", "Películas")
 
 @Composable
 fun HomeScreen() {
@@ -251,7 +251,7 @@ private fun HomeContent(titles: List<CatalogTitle>, category: String, onCategory
         if (movies.isEmpty()) EmptyHint("No hay películas para mostrar. Busca un título o revisa tu conexión.") else PosterRow(movies, onOpen)
         Spacer(Modifier.height(18.dp))
         SectionHeader("Series", "Ver catálogo", onSearch)
-        if (series.isEmpty()) EmptyHint("La fuente de contenido abierto ofrece principalmente películas.") else PosterRow(series, onOpen)
+        if (series.isEmpty()) EmptyHint("Esta fuente no tiene catálogo de series.") else PosterRow(series, onOpen)
         Text("Catálogo consultado en Internet Archive · contenido con licencia abierta.", color = Color(0xFF687487), fontSize = 10.sp, modifier = Modifier.padding(20.dp))
     }
 }
