@@ -9,6 +9,7 @@ import com.vmox.enginee.playback.PlaybackResolver
 import com.vmox.enginee.registry.SourceRegistry
 import com.vmox.enginee.source.MediaSource
 import com.vmox.enginee.source.InternetArchiveSource
+import com.vmox.enginee.source.FlmsFreeSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -34,6 +35,9 @@ class AndroidProviderHttpTransport : ProviderHttpTransport {
             instanceFollowRedirects = false
             useCaches = false
             doInput = true
+            if (headers.keys.none { it.equals("User-Agent", ignoreCase = true) }) {
+                setRequestProperty("User-Agent", "VMOXPLAY/1.0 (Android; MOV-ENGINEE)")
+            }
             headers.forEach { (name, value) ->
                 setRequestProperty(name, value)
             }
@@ -109,6 +113,25 @@ object MovEngineeRuntime {
         return catalogRepository(
             sources = listOf(source),
             playbackResolvers = listOf(source)
+        )
+    }
+
+    fun flmsFreeRepository(): MovEngineeCatalogRepository {
+        val client = httpClient(setOf("ww1.123flmsfree.com"))
+        val source = FlmsFreeSource(client)
+        return catalogRepository(
+            sources = listOf(source),
+            playbackResolvers = listOf(source)
+        )
+    }
+
+    fun combinedRepository(): MovEngineeCatalogRepository {
+        val client = httpClient(setOf("archive.org", "ww1.123flmsfree.com"))
+        val archiveSource = InternetArchiveSource(client)
+        val flmsSource = FlmsFreeSource(client)
+        return catalogRepository(
+            sources = listOf(archiveSource, flmsSource),
+            playbackResolvers = listOf(archiveSource, flmsSource)
         )
     }
 

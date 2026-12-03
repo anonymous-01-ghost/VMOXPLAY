@@ -42,7 +42,7 @@ private val categoryOptions = listOf("Todo", "Películas")
 @Composable
 fun HomeScreen() {
     val context = LocalContext.current
-    val repository = remember { MovEngineeRuntime.internetArchiveRepository() }
+    val repository = remember { MovEngineeRuntime.combinedRepository() }
     val scope = rememberCoroutineScope()
     val prefs = remember(context) { context.getSharedPreferences("vmox_user_library", Context.MODE_PRIVATE) }
     var catalog by remember { mutableStateOf(emptyList<CatalogTitle>()) }
@@ -248,11 +248,11 @@ private fun HomeContent(titles: List<CatalogTitle>, category: String, onCategory
         val movies = matches.filter { it.type == "Película" }
         val series = matches.filter { it.type == "Serie" }
         SectionHeader("Películas", "Buscar", onSearch)
-        if (movies.isEmpty()) EmptyHint("No hay películas para mostrar. Busca un título o revisa tu conexión.") else PosterRow(movies, onOpen)
+        if (movies.isEmpty() && !isLoading) EmptyHint("No hay películas para mostrar. Busca un título o revisa tu conexión.") else if (!isLoading) PosterRow(movies, onOpen)
         Spacer(Modifier.height(18.dp))
         SectionHeader("Series", "Ver catálogo", onSearch)
-        if (series.isEmpty()) EmptyHint("Esta fuente no tiene catálogo de series.") else PosterRow(series, onOpen)
-        Text("Catálogo consultado en Internet Archive · contenido con licencia abierta.", color = Color(0xFF687487), fontSize = 10.sp, modifier = Modifier.padding(20.dp))
+        if (series.isEmpty() && !isLoading) EmptyHint("Esta fuente no tiene catálogo de series.") else if (!isLoading) PosterRow(series, onOpen)
+        Text("Catálogo consultado mediante MOV-ENGINEE (Internet Archive) · contenido con licencia abierta.", color = Color(0xFF687487), fontSize = 10.sp, modifier = Modifier.padding(20.dp))
     }
 }
 
@@ -359,26 +359,34 @@ private fun DemoPoster(item: CatalogTitle, modifier: Modifier = Modifier) {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SearchScreen(titles: List<CatalogTitle>, query: String, onQuery: (String) -> Unit, onOpen: (CatalogTitle) -> Unit, isLoading: Boolean, error: String?, modifier: Modifier = Modifier) {
-    val results = CatalogSearch.search(titles, query)
+    val results = if (query.isBlank()) titles else CatalogSearch.search(titles, query)
     Column(modifier.fillMaxSize().padding(horizontal = 20.dp).verticalScroll(rememberScrollState())) {
         Spacer(Modifier.height(24.dp))
         Text("Buscar", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
-        Text("Busca títulos disponibles en Internet Archive.", color = muted, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp, bottom = 18.dp))
+        Text("Busca películas y títulos a través de la librería MOV-ENGINEE.", color = muted, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp, bottom = 18.dp))
         OutlinedTextField(
             value = query, onValueChange = onQuery, modifier = Modifier.fillMaxWidth(), singleLine = true,
-            placeholder = { Text("Título, género o tipo...", color = Color(0xFF758196)) },
+            placeholder = { Text("Escribe una película o género...", color = Color(0xFF758196)) },
             leadingIcon = { Text("⌕", color = accent, fontSize = 22.sp) }, shape = RoundedCornerShape(14.dp),
             colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White, focusedBorderColor = accent, unfocusedBorderColor = Color(0xFF293548), cursorColor = accent, focusedContainerColor = panel, unfocusedContainerColor = panel)
         )
         Spacer(Modifier.height(22.dp))
         Text(if (query.isBlank()) "Películas disponibles" else "Resultados (" + results.size + ")", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(14.dp))
-        if (results.isEmpty()) EmptyHint("No hay coincidencias en los datos de demostración.")
-        else results.forEach { MediaRow(it) { onOpen(it) } }
-        Text("Los resultados actuales son datos ficticios de demostración.", color = Color(0xFF687487), fontSize = 10.sp, modifier = Modifier.padding(vertical = 18.dp))
+        if (isLoading) {
+            CircularProgressIndicator(color = accent, modifier = Modifier.padding(vertical = 24.dp))
+        }
+        error?.let {
+            Text(it, color = Color(0xFFFFA4A4), fontSize = 12.sp, modifier = Modifier.padding(vertical = 8.dp))
+        }
+        if (!isLoading && results.isEmpty()) {
+            EmptyHint("No se encontraron películas para tu búsqueda.")
+        } else if (!isLoading) {
+            results.forEach { MediaRow(it) { onOpen(it) } }
+        }
+        Text("Búsqueda impulsada por la librería MOV-ENGINEE.", color = Color(0xFF687487), fontSize = 10.sp, modifier = Modifier.padding(vertical = 18.dp))
     }
 }
 
