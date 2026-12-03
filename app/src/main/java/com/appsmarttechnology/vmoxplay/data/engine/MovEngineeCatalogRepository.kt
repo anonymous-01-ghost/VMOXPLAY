@@ -109,10 +109,8 @@ class MovEngineeCatalogRepository(
     }
 }
 
-private fun List<com.vmox.enginee.model.CatalogPage>.toEntries(): List<EngineCatalogEntry> =
-    asSequence()
-        .flatMap { it.items.asSequence() }
-        .toEntries()
+private fun List<com.vmox.enginee.model.CatalogPage>.toCatalogEntries(): List<EngineCatalogEntry> =
+    flatMap { it.items }.toEntries()
 
 private fun List<CatalogItem>.toEntries(): List<EngineCatalogEntry> =
     asSequence()
