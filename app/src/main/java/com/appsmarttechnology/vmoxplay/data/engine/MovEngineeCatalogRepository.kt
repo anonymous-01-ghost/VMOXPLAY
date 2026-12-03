@@ -1,5 +1,6 @@
 package com.appsmarttechnology.vmoxplay.data.engine
 
+import com.appsmarttechnology.vmoxplay.data.catalog.CatalogSearch
 import com.appsmarttechnology.vmoxplay.data.model.CatalogTitle
 import com.appsmarttechnology.vmoxplay.data.model.Episode as AppEpisode
 import com.appsmarttechnology.vmoxplay.data.model.Season as AppSeason
@@ -9,6 +10,7 @@ import com.vmox.enginee.model.CatalogQuery
 import com.vmox.enginee.model.MediaKind
 import com.vmox.enginee.model.MediaDetails
 import com.vmox.enginee.playback.PlaybackAsset
+import kotlinx.coroutines.CancellationException
 
 /**
  * Keeps MOV-ENGINEE types out of the Compose layer while preserving the
@@ -27,9 +29,10 @@ data class EngineCatalogDetails(
 /**
  * Adapter between MOV-ENGINEE and VMOX PLAY.
  *
- * Search is delegated to MOV-ENGINEE exactly once per user query. This layer
- * must not fetch unrelated unfiltered pages or fabricate matches when the
- * engine returns an empty result.
+ * The provider search is attempted first. If it returns no usable matches,
+ * VMOX searches the catalog supplied by MOV-ENGINEE and filters those items
+ * locally. The fallback never returns the unfiltered catalog for a non-empty
+ * query.
  */
 class MovEngineeCatalogRepository(
     private val engine: VMOXLibrary
@@ -41,25 +44,56 @@ class MovEngineeCatalogRepository(
     ): List<EngineCatalogEntry> {
         val normalizedQuery = query.trim().takeIf { it.isNotEmpty() }
 
-        val pages = engine.search(
-            CatalogQuery(
-                text = normalizedQuery,
-                page = page,
-                pageSize = pageSize
-            )
-        )
-
-        return pages
-            .asSequence()
-            .flatMap { it.items.asSequence() }
-            .distinctBy { "${it.sourceId}:${it.id}" }
-            .map { item ->
-                EngineCatalogEntry(
-                    title = item.toCatalogTitle(),
-                    sourceItem = item
+        if (normalizedQuery == null) {
+            return engine.search(
+                CatalogQuery(
+                    text = null,
+                    page = page,
+                    pageSize = pageSize
                 )
-            }
-            .toList()
+            ).toEntries()
+        }
+
+        // The current provider adapter returns one result page and does not
+        // implement remote page offsets. Fetch one bounded candidate page and
+        // paginate the filtered matches locally.
+        val directItems = try {
+            engine.search(
+                CatalogQuery(
+                    text = normalizedQuery,
+                    page = 1,
+                    pageSize = MAX_CANDIDATES
+                )
+            ).flatMap { it.items }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            emptyList()
+        }
+
+        val directMatches = directItems
+            .toEntries()
+            .filterByQuery(normalizedQuery)
+
+        if (directMatches.isNotEmpty()) {
+            return directMatches.paginate(page, pageSize)
+        }
+
+        // Search the catalog through MOV-ENGINEE, not through a second source.
+        // This supports providers whose catalog endpoint works while their
+        // dedicated search endpoint is unavailable.
+        val catalogItems = engine.search(
+            CatalogQuery(
+                text = null,
+                page = 1,
+                pageSize = MAX_CANDIDATES
+            )
+        ).flatMap { it.items }
+
+        return catalogItems
+            .toEntries()
+            .filterByQuery(normalizedQuery)
+            .paginate(page, pageSize)
     }
 
     suspend fun details(entry: EngineCatalogEntry): EngineCatalogDetails? =
@@ -69,6 +103,42 @@ class MovEngineeCatalogRepository(
         entry: EngineCatalogEntry,
         episodeId: String? = null
     ): PlaybackAsset? = engine.playback(entry.sourceItem, episodeId)
+
+    private companion object {
+        const val MAX_CANDIDATES = 100
+    }
+}
+
+private fun List<com.vmox.enginee.model.CatalogPage>.toEntries(): List<EngineCatalogEntry> =
+    asSequence()
+        .flatMap { it.items.asSequence() }
+        .toEntries()
+
+private fun List<CatalogItem>.toEntries(): List<EngineCatalogEntry> =
+    asSequence()
+        .filterNot { it.title.trim().startsWith("Search Results", ignoreCase = true) }
+        .distinctBy { "${it.sourceId}:${it.id}" }
+        .map { item ->
+            EngineCatalogEntry(
+                title = item.toCatalogTitle(),
+                sourceItem = item
+            )
+        }
+        .toList()
+
+private fun List<EngineCatalogEntry>.filterByQuery(query: String): List<EngineCatalogEntry> {
+    val matchedIds = CatalogSearch.search(map { it.title }, query)
+        .mapTo(mutableSetOf()) { it.id }
+    return filter { it.title.id in matchedIds }
+}
+
+private fun List<EngineCatalogEntry>.paginate(page: Int, pageSize: Int): List<EngineCatalogEntry> {
+    require(page >= 1) { "Page must be at least 1" }
+    require(pageSize in 1..100) { "Page size must be between 1 and 100" }
+    val startIndex = ((page - 1).toLong() * pageSize)
+        .coerceAtMost(Int.MAX_VALUE.toLong())
+        .toInt()
+    return drop(startIndex).take(pageSize)
 }
 
 internal fun CatalogItem.toCatalogTitle(): CatalogTitle {
