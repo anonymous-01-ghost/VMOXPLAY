@@ -106,7 +106,6 @@ object MovEngineeRuntime {
             policy = ProviderRequestPolicy(allowedHosts)
         )
 
-
     fun internetArchiveRepository(): MovEngineeCatalogRepository {
         val client = httpClient(setOf("archive.org"))
         val source = InternetArchiveSource(client)
@@ -122,16 +121,6 @@ object MovEngineeRuntime {
         return catalogRepository(
             sources = listOf(source),
             playbackResolvers = listOf(source)
-        )
-    }
-
-    fun combinedRepository(): MovEngineeCatalogRepository {
-        val client = httpClient(setOf("archive.org", "ww8.123moviesfree.net"))
-        val archiveSource = InternetArchiveSource(client)
-        val flmsSource = FlmsFreeSource(client)
-        return catalogRepository(
-            sources = listOf(archiveSource, flmsSource),
-            playbackResolvers = listOf(archiveSource, flmsSource)
         )
     }
 

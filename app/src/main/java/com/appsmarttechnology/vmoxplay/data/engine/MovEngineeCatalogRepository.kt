@@ -41,16 +41,50 @@ class MovEngineeCatalogRepository(
     suspend fun search(
         query: String,
         page: Int = 1,
-        pageSize: Int = 20
+        pageSize: Int = 50
     ): List<EngineCatalogEntry> {
         val normalizedQuery = query.trim().takeIf { it.isNotEmpty() }
-        return engine.search(
-            CatalogQuery(
-                text = normalizedQuery,
-                page = page,
-                pageSize = pageSize
-            )
-        ).flatMap { it.items }.map { item ->
+        if (normalizedQuery == null) {
+            return engine.search(
+                CatalogQuery(text = null, page = page, pageSize = pageSize)
+            ).flatMap { it.items }.map { item ->
+                EngineCatalogEntry(
+                    title = item.toCatalogTitle(),
+                    sourceItem = item
+                )
+            }
+        }
+
+        // Fetch both specific search results and general catalog items in parallel/sequence
+        val specificResults = try {
+            engine.search(CatalogQuery(text = normalizedQuery, page = page, pageSize = pageSize))
+                .flatMap { it.items }
+        } catch (_: Exception) {
+            emptyList()
+        }
+
+        val generalResults = try {
+            engine.search(CatalogQuery(text = null, page = 1, pageSize = 100))
+                .flatMap { it.items }
+        } catch (_: Exception) {
+            emptyList()
+        }
+
+        // Combine and deduplicate by item id
+        val combinedItems = (specificResults + generalResults).distinctBy { it.id }
+
+        // Perform flexible client-side matching across title, description, genres, and release year
+        val q = normalizedQuery.lowercase()
+        val filteredItems = combinedItems.filter { item ->
+            item.title.lowercase().contains(q) ||
+                (item.description?.lowercase()?.contains(q) == true) ||
+                item.genres.any { it.lowercase().contains(q) } ||
+                (item.releaseYear?.toString()?.contains(q) == true)
+        }
+
+        val targetItems = if (filteredItems.isNotEmpty()) filteredItems else specificResults
+
+        return targetItems.map { item ->
             EngineCatalogEntry(
                 title = item.toCatalogTitle(),
                 sourceItem = item

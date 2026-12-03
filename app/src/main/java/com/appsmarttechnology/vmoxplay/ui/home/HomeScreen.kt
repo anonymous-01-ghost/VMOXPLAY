@@ -23,7 +23,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.appsmarttechnology.vmoxplay.data.catalog.CatalogFilters
-import com.appsmarttechnology.vmoxplay.data.catalog.CatalogSearch
 import com.appsmarttechnology.vmoxplay.data.model.CatalogTitle
 import com.appsmarttechnology.vmoxplay.data.model.Episode
 import com.appsmarttechnology.vmoxplay.data.model.Season
@@ -42,7 +41,7 @@ private val categoryOptions = listOf("Todo", "Películas")
 @Composable
 fun HomeScreen() {
     val context = LocalContext.current
-    val repository = remember { MovEngineeRuntime.combinedRepository() }
+    val repository = remember { MovEngineeRuntime.flmsFreeRepository() }
     val scope = rememberCoroutineScope()
     val prefs = remember(context) { context.getSharedPreferences("vmox_user_library", Context.MODE_PRIVATE) }
     var catalog by remember { mutableStateOf(emptyList<CatalogTitle>()) }
@@ -361,7 +360,7 @@ private fun DemoPoster(item: CatalogTitle, modifier: Modifier = Modifier) {
 
 @Composable
 private fun SearchScreen(titles: List<CatalogTitle>, query: String, onQuery: (String) -> Unit, onOpen: (CatalogTitle) -> Unit, isLoading: Boolean, error: String?, modifier: Modifier = Modifier) {
-    val results = if (query.isBlank()) titles else CatalogSearch.search(titles, query)
+    val results = titles
     Column(modifier.fillMaxSize().padding(horizontal = 20.dp).verticalScroll(rememberScrollState())) {
         Spacer(Modifier.height(24.dp))
         Text("Buscar", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
