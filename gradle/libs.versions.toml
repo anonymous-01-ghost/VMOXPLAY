@@ -4,7 +4,7 @@ coreKtx = "1.19.1"
 junit = "4.13.2"
 junitVersion = "1.3.0"
 espressoCore = "3.7.0"
-libraryAndroid = "74cd675eb96c71aff69cb8fedc04171126e1536a"
+libraryAndroid = "14dabec5d38d37784b145276134c93f0a6fef58c"
 lifecycleRuntimeKtx = "2.11.1"
 activityCompose = "1.13.0"
 kotlin = "2.4.21"
@@ -34,4 +34,3 @@ library-android = { module = "com.github.anonymous-01-ghost.MOV-ENGINEE:library-
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
-
