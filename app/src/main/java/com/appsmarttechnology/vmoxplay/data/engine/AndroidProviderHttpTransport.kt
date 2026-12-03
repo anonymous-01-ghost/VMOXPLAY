@@ -117,7 +117,7 @@ object MovEngineeRuntime {
     }
 
     fun flmsFreeRepository(): MovEngineeCatalogRepository {
-        val client = httpClient(setOf("ww1.123flmsfree.com"))
+        val client = httpClient(setOf("ww8.123moviesfree.net"))
         val source = FlmsFreeSource(client)
         return catalogRepository(
             sources = listOf(source),
@@ -126,7 +126,7 @@ object MovEngineeRuntime {
     }
 
     fun combinedRepository(): MovEngineeCatalogRepository {
-        val client = httpClient(setOf("archive.org", "ww1.123flmsfree.com"))
+        val client = httpClient(setOf("archive.org", "ww8.123moviesfree.net"))
         val archiveSource = InternetArchiveSource(client)
         val flmsSource = FlmsFreeSource(client)
         return catalogRepository(

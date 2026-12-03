@@ -36,8 +36,9 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
-fun DemoPlayerScreen(url: String, title: String, onBack: () -> Unit, modifier: Modifier = Modifier) {
+fun PlayerScreen(url: String, title: String, onBack: () -> Unit, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var playbackError by remember { mutableStateOf<String?>(null) }
@@ -47,7 +48,7 @@ fun DemoPlayerScreen(url: String, title: String, onBack: () -> Unit, modifier: M
             setMediaItem(MediaItem.fromUri(url))
             addListener(object : Player.Listener {
                 override fun onPlayerError(error: PlaybackException) {
-                    playbackError = "No se pudo cargar este archivo. Comprueba tu conexión e inténtalo de nuevo."
+                    playbackError = "No se pudo cargar este flujo de vídeo. Comprueba tu conexión e inténtalo de nuevo."
                 }
             })
             prepare()
@@ -77,7 +78,7 @@ fun DemoPlayerScreen(url: String, title: String, onBack: () -> Unit, modifier: M
     }
 
     Column(
-        modifier.fillMaxSize().background(Color(0xFF080B12)).padding(20.dp),
+        modifier = modifier.fillMaxSize().background(Color(0xFF080B12)).padding(20.dp),
         verticalArrangement = Arrangement.Top
     ) {
         Button(
@@ -90,7 +91,7 @@ fun DemoPlayerScreen(url: String, title: String, onBack: () -> Unit, modifier: M
         Spacer(Modifier.height(22.dp))
         Text(title, style = MaterialTheme.typography.headlineSmall, color = Color.White)
         Text(
-            "Internet Archive · archivo de licencia abierta",
+            "MOV-ENGINEE · Reproducción directa de la fuente",
             color = Color(0xFF68D8D0),
             modifier = Modifier.padding(top = 7.dp)
         )
@@ -121,13 +122,8 @@ fun DemoPlayerScreen(url: String, title: String, onBack: () -> Unit, modifier: M
         }
         Spacer(Modifier.height(18.dp))
         Text(
-            "Reproducción del archivo asociado al título seleccionado.",
+            "Reproduciendo el contenido procesado por el motor MOV-ENGINEE.",
             color = Color(0xFF9BA8B9)
-        )
-        Text(
-            "Fuente: Internet Archive · revisa la licencia indicada en la ficha del elemento.",
-            color = Color(0xFF748297),
-            modifier = Modifier.padding(top = 10.dp)
         )
     }
 }

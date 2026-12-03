@@ -29,7 +29,7 @@ import com.appsmarttechnology.vmoxplay.data.model.Episode
 import com.appsmarttechnology.vmoxplay.data.model.Season
 import com.appsmarttechnology.vmoxplay.data.engine.MovEngineeRuntime
 import com.appsmarttechnology.vmoxplay.data.engine.EngineCatalogEntry
-import com.appsmarttechnology.vmoxplay.ui.player.DemoPlayerScreen
+import com.appsmarttechnology.vmoxplay.ui.player.PlayerScreen
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -51,7 +51,7 @@ fun HomeScreen() {
     var category by remember { mutableStateOf("Todo") }
     var query by remember { mutableStateOf("") }
     var openedId by remember { mutableStateOf<String?>(null) }
-    var showDemoPlayer by remember { mutableStateOf(false) }
+    var showPlayer by remember { mutableStateOf(false) }
     var playbackUrl by remember { mutableStateOf<String?>(null) }
     var playbackTitle by remember { mutableStateOf("") }
     var playbackMessage by remember { mutableStateOf<String?>(null) }
@@ -103,9 +103,9 @@ fun HomeScreen() {
     val favoriteItems = catalog.filter { it.id in favorites }
     val historyItems = history.mapNotNull { id -> catalog.firstOrNull { it.id == id } }
 
-    BackHandler(enabled = showDemoPlayer || opened != null || tab != "Inicio") {
+    BackHandler(enabled = showPlayer || opened != null || tab != "Inicio") {
         when {
-            showDemoPlayer -> showDemoPlayer = false
+            showPlayer -> showPlayer = false
             opened != null -> openedId = null
             else -> tab = "Inicio"
         }
@@ -126,17 +126,17 @@ fun HomeScreen() {
             playbackMessage = "No se encontró la referencia del título. Vuelve a buscarlo."
             return
         }
-        playbackMessage = "Buscando un archivo de reproducción con licencia abierta…"
+        playbackMessage = "Buscando un archivo de reproducción con MOV-ENGINEE…"
         scope.launch {
             try {
                 val asset = repository.playback(entry)
                 if (asset == null) {
-                    playbackMessage = "Este título no tiene un archivo MP4 con licencia abierta disponible en la fuente."
+                    playbackMessage = "Este título no tiene un archivo de reproducción disponible en MOV-ENGINEE."
                 } else {
                     playbackUrl = asset.url
                     playbackTitle = asset.title ?: item.name
                     playbackMessage = null
-                    showDemoPlayer = true
+                    showPlayer = true
                 }
             } catch (error: Exception) {
                 playbackMessage = error.message ?: "No se pudo resolver el archivo de reproducción."
@@ -147,7 +147,7 @@ fun HomeScreen() {
     Scaffold(
         containerColor = page,
         bottomBar = {
-            if (!showDemoPlayer && opened == null) {
+            if (!showPlayer && opened == null) {
                 NavigationBar(containerColor = Color(0xFF101521), contentColor = Color.White) {
                     listOf("Inicio", "Buscar", "Favoritos", "Mi espacio", "Ajustes").forEachIndexed { index, label ->
                         val symbols = listOf("⌂", "⌕", "♡", "◉", "⚙")
@@ -164,10 +164,10 @@ fun HomeScreen() {
         }
     ) { padding ->
         when {
-            showDemoPlayer && playbackUrl != null -> DemoPlayerScreen(
+            showPlayer && playbackUrl != null -> PlayerScreen(
                 url = playbackUrl!!,
                 title = playbackTitle,
-                onBack = { showDemoPlayer = false },
+                onBack = { showPlayer = false },
                 modifier = Modifier.padding(padding)
             )
             opened != null -> DetailsScreen(
