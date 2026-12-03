@@ -1,10 +1,16 @@
 package com.appsmarttechnology.vmoxplay.data.engine
 
+import com.vmox.enginee.VMOXLibrary
 import com.vmox.enginee.model.CatalogItem
+import com.vmox.enginee.model.CatalogPage
+import com.vmox.enginee.model.CatalogQuery
 import com.vmox.enginee.model.Episode as EngineEpisode
 import com.vmox.enginee.model.MediaDetails
 import com.vmox.enginee.model.MediaKind
 import com.vmox.enginee.model.Season as EngineSeason
+import com.vmox.enginee.registry.SourceRegistry
+import com.vmox.enginee.source.MediaSource
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -51,6 +57,7 @@ class MovEngineeCatalogRepositoryTest {
         assertEquals("S", mapped.initial)
         assertEquals("Sin sinopsis disponible.", mapped.synopsis)
     }
+
     @Test
     fun extractedSeriesDetailsMapSeasonsAndEpisodesToAppModels() {
         val item = CatalogItem(
@@ -89,4 +96,83 @@ class MovEngineeCatalogRepositoryTest {
         assertEquals("The first episode.", mapped.seasons.single().episodes.single().synopsis)
     }
 
+    @Test
+    fun searchPassesTheUserQueryAndRequestedPageToMovEnginee() = runBlocking {
+        val source = FakeMediaSource(
+            listOf(
+                movie("matrix-1", "The Matrix"),
+                movie("matrix-2", "The Matrix Reloaded"),
+                movie("other-1", "Another Film")
+            )
+        )
+        val repository = repository(source)
+
+        val results = repository.search("  matrix  ", page = 2, pageSize = 1)
+
+        assertEquals(1, source.searchCalls)
+        assertEquals("matrix", source.lastQuery?.text)
+        assertEquals(2, source.lastQuery?.page)
+        assertEquals(1, source.lastQuery?.pageSize)
+        assertEquals(listOf("The Matrix Reloaded"), results.map { it.title.name })
+    }
+
+    @Test
+    fun searchWithNoMatchesReturnsEmptyInsteadOfUnfilteredCatalog() = runBlocking {
+        val source = FakeMediaSource(
+            listOf(
+                movie("movie-1", "The Matrix"),
+                movie("movie-2", "Another Film")
+            )
+        )
+        val repository = repository(source)
+
+        val results = repository.search("title-that-does-not-exist")
+
+        assertEquals(1, source.searchCalls)
+        assertEquals("title-that-does-not-exist", source.lastQuery?.text)
+        assertEquals(0, results.size)
+    }
+
+    private fun repository(source: FakeMediaSource): MovEngineeCatalogRepository {
+        val registry = SourceRegistry().apply { register(source) }
+        return MovEngineeCatalogRepository(VMOXLibrary(registry))
+    }
+
+    private fun movie(id: String, title: String) = CatalogItem(
+        id = id,
+        sourceId = "test-source",
+        title = title,
+        kind = MediaKind.MOVIE
+    )
+
+    private class FakeMediaSource(
+        private val catalog: List<CatalogItem>
+    ) : MediaSource {
+        override val id = "test-source"
+        override val displayName = "Test source"
+        var lastQuery: CatalogQuery? = null
+            private set
+        var searchCalls: Int = 0
+            private set
+
+        override suspend fun search(query: CatalogQuery): CatalogPage {
+            lastQuery = query
+            searchCalls += 1
+
+            val matches = catalog.filter { item ->
+                query.text.isNullOrBlank() ||
+                    item.title.contains(query.text, ignoreCase = true)
+            }
+            val startIndex = (query.page - 1) * query.pageSize
+            val pageItems = matches.drop(startIndex).take(query.pageSize)
+
+            return CatalogPage(
+                items = pageItems,
+                page = query.page,
+                hasMore = startIndex + pageItems.size < matches.size
+            )
+        }
+
+        override suspend fun getDetails(item: CatalogItem): MediaDetails? = null
+    }
 }
