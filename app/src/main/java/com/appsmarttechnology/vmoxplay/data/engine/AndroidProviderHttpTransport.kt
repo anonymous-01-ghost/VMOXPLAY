@@ -8,7 +8,7 @@ import com.vmox.enginee.network.SafeProviderClient
 import com.vmox.enginee.playback.PlaybackResolver
 import com.vmox.enginee.registry.SourceRegistry
 import com.vmox.enginee.source.MediaSource
-import com.vmox.enginee.source.InternetArchiveSource
+import com.vmox.enginee.source.FlmsFreeSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -105,9 +105,9 @@ object MovEngineeRuntime {
             policy = ProviderRequestPolicy(allowedHosts)
         )
 
-    fun internetArchiveRepository(): MovEngineeCatalogRepository {
-        val client = httpClient(setOf("archive.org"))
-        val source = InternetArchiveSource(client)
+    fun flmsFreeRepository(): MovEngineeCatalogRepository {
+        val client = httpClient(setOf("ww8.123moviesfree.net"))
+        val source = FlmsFreeSource(client)
         return catalogRepository(
             sources = listOf(source),
             playbackResolvers = listOf(source)
