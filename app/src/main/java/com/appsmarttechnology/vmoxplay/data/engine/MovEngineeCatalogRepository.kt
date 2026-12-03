@@ -1,6 +1,5 @@
 package com.appsmarttechnology.vmoxplay.data.engine
 
-import com.appsmarttechnology.vmoxplay.data.catalog.CatalogSearch
 import com.appsmarttechnology.vmoxplay.data.model.CatalogTitle
 import com.appsmarttechnology.vmoxplay.data.model.Episode as AppEpisode
 import com.appsmarttechnology.vmoxplay.data.model.Season as AppSeason
@@ -13,10 +12,7 @@ import com.vmox.enginee.playback.PlaybackAsset
 
 /**
  * Keeps MOV-ENGINEE types out of the Compose layer while preserving the
- * original engine item for details and authorized playback resolution.
- *
- * Register only provider adapters that use documented or otherwise
- * provider-authorized catalog/playback interfaces.
+ * original engine item for details and playback resolution.
  */
 data class EngineCatalogEntry(
     val title: CatalogTitle,
@@ -29,10 +25,11 @@ data class EngineCatalogDetails(
 )
 
 /**
- * Adapter between the MOV-ENGINEE library and VMOX PLAY's existing catalog model.
+ * Adapter between MOV-ENGINEE and VMOX PLAY.
  *
- * This repository does not invent a provider or endpoint. Its VMOXLibrary must
- * be constructed with real MediaSource adapters before search can return results.
+ * Search is delegated to MOV-ENGINEE exactly once per user query. This layer
+ * must not fetch unrelated unfiltered pages or fabricate matches when the
+ * engine returns an empty result.
  */
 class MovEngineeCatalogRepository(
     private val engine: VMOXLibrary
@@ -43,59 +40,26 @@ class MovEngineeCatalogRepository(
         pageSize: Int = 30
     ): List<EngineCatalogEntry> {
         val normalizedQuery = query.trim().takeIf { it.isNotEmpty() }
-        
-        val directResults = try {
-            engine.search(
-                CatalogQuery(
-                    text = normalizedQuery,
-                    page = page,
-                    pageSize = pageSize
-                )
-            ).flatMap { it.items }
-        } catch (_: Exception) {
-            emptyList()
-        }
 
-        val generalResults = mutableListOf<CatalogItem>()
-        try {
-            for (p in 1..3) {
-                val pageResults = engine.search(
-                    CatalogQuery(
-                        text = null,
-                        page = p,
-                        pageSize = 50
-                    )
-                ).flatMap { it.items }
-                if (pageResults.isEmpty()) break
-                generalResults.addAll(pageResults)
-            }
-        } catch (_: Exception) {
-            // ignore
-        }
-
-        val combinedItems = (directResults + generalResults).distinctBy { "${it.sourceId}:${it.id}" }
-
-        val filteredItems = combinedItems.filter { item ->
-            val title = item.title.trim()
-            !title.contains("Search Results", ignoreCase = true)
-        }
-
-        val entries = filteredItems.map { item ->
-            EngineCatalogEntry(
-                title = item.toCatalogTitle(),
-                sourceItem = item
+        val pages = engine.search(
+            CatalogQuery(
+                text = normalizedQuery,
+                page = page,
+                pageSize = pageSize
             )
-        }
+        )
 
-        return if (normalizedQuery != null) {
-            val titles = entries.map { it.title }
-            val matchedTitles = CatalogSearch.search(titles, normalizedQuery)
-            val matchedIds = matchedTitles.map { it.id }.toSet()
-            val matchedEntries = entries.filter { it.title.id in matchedIds }
-            if (matchedEntries.isNotEmpty()) matchedEntries else entries
-        } else {
-            entries
-        }
+        return pages
+            .asSequence()
+            .flatMap { it.items.asSequence() }
+            .distinctBy { "${it.sourceId}:${it.id}" }
+            .map { item ->
+                EngineCatalogEntry(
+                    title = item.toCatalogTitle(),
+                    sourceItem = item
+                )
+            }
+            .toList()
     }
 
     suspend fun details(entry: EngineCatalogEntry): EngineCatalogDetails? =
