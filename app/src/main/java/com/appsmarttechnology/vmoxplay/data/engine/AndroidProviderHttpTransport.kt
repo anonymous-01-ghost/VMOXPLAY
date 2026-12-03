@@ -8,6 +8,7 @@ import com.vmox.enginee.network.SafeProviderClient
 import com.vmox.enginee.playback.PlaybackResolver
 import com.vmox.enginee.registry.SourceRegistry
 import com.vmox.enginee.source.MediaSource
+import com.vmox.enginee.source.InternetArchiveSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -100,6 +101,16 @@ object MovEngineeRuntime {
             transport = AndroidProviderHttpTransport(),
             policy = ProviderRequestPolicy(allowedHosts)
         )
+
+
+    fun internetArchiveRepository(): MovEngineeCatalogRepository {
+        val client = httpClient(setOf("archive.org"))
+        val source = InternetArchiveSource(client)
+        return catalogRepository(
+            sources = listOf(source),
+            playbackResolvers = listOf(source)
+        )
+    }
 
     fun catalogRepository(
         sources: List<MediaSource>,
