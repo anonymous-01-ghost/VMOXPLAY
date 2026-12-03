@@ -217,7 +217,11 @@ private fun List<com.vmox.enginee.model.CatalogPage>.toCatalogEntries(): List<En
 
 private fun List<CatalogItem>.toEntries(): List<EngineCatalogEntry> =
     asSequence()
-        .filterNot { it.title.trim().startsWith("Search Results", ignoreCase = true) }
+        .filterNot { 
+            it.title.contains("Search Result", ignoreCase = true) ||
+            it.title.contains("Search for", ignoreCase = true) ||
+            it.title.equals("Search", ignoreCase = true)
+        }
         .distinctBy { "${it.sourceId}:${it.id}" }
         .map { item ->
             EngineCatalogEntry(
