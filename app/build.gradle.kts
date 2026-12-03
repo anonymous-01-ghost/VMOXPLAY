@@ -39,7 +39,7 @@ android {
 }
 
 dependencies {
-    implementation("com.github.anonymous-01-ghost.MOV-ENGINEE:library-android:8521ca3409a0e6c164858b04e820a4264fdd824c")
+    implementation("com.github.anonymous-01-ghost.MOV-ENGINEE:library-android:4420ea4755fec809a2f123f9d65add5a698529b0")
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.compose.material3)
