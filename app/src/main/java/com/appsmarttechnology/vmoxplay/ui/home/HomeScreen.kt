@@ -22,14 +22,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.appsmarttechnology.vmoxplay.data.demo.DemoCatalogRepository
-import com.appsmarttechnology.vmoxplay.data.demo.DemoSeriesRepository
 import com.appsmarttechnology.vmoxplay.data.catalog.CatalogFilters
 import com.appsmarttechnology.vmoxplay.data.catalog.CatalogSearch
 import com.appsmarttechnology.vmoxplay.data.model.CatalogTitle
 import com.appsmarttechnology.vmoxplay.data.model.Episode
 import com.appsmarttechnology.vmoxplay.data.model.Season
+import com.appsmarttechnology.vmoxplay.data.engine.MovEngineeRuntime
+import com.appsmarttechnology.vmoxplay.data.engine.EngineCatalogEntry
 import com.appsmarttechnology.vmoxplay.ui.player.DemoPlayerScreen
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private val accent = Color(0xFF68D8D0)
 private val page = Color(0xFF080B12)
@@ -40,19 +42,46 @@ private val categoryOptions = listOf("Todo", "Películas", "Series", "Acción", 
 @Composable
 fun HomeScreen() {
     val context = LocalContext.current
-    val catalog = remember { DemoCatalogRepository().getCatalog() }
-    val seriesRepository = remember { DemoSeriesRepository() }
+    val repository = remember { MovEngineeRuntime.internetArchiveRepository() }
+    val scope = rememberCoroutineScope()
     val prefs = remember(context) { context.getSharedPreferences("vmox_user_library", Context.MODE_PRIVATE) }
+    var catalog by remember { mutableStateOf(emptyList<CatalogTitle>()) }
+    var entries by remember { mutableStateOf(emptyMap<String, EngineCatalogEntry>()) }
     var tab by remember { mutableStateOf("Inicio") }
     var category by remember { mutableStateOf("Todo") }
     var query by remember { mutableStateOf("") }
     var openedId by remember { mutableStateOf<String?>(null) }
     var showDemoPlayer by remember { mutableStateOf(false) }
+    var playbackUrl by remember { mutableStateOf<String?>(null) }
+    var playbackTitle by remember { mutableStateOf("") }
+    var playbackMessage by remember { mutableStateOf<String?>(null) }
+    var isLoading by remember { mutableStateOf(false) }
+    var catalogError by remember { mutableStateOf<String?>(null) }
     var favorites by remember { mutableStateOf(prefs.getStringSet("favorites", mutableSetOf<String>()).orEmpty().toSet()) }
     var history by remember {
         mutableStateOf(prefs.getString("history", "").orEmpty().split("||").filter { it.isNotBlank() }.distinct())
     }
     var autoNextEpisode by remember { mutableStateOf(prefs.getBoolean("auto_next_episode", true)) }
+
+    LaunchedEffect(tab, query, repository) {
+        if (tab == "Inicio" || tab == "Buscar") {
+            if (query.isNotBlank()) delay(450)
+            isLoading = true
+            catalogError = null
+            try {
+                val results = repository.search(query)
+                entries = results.associateBy { it.title.id }
+                catalog = results.map { it.title }
+            } catch (error: Exception) {
+                catalog = emptyList()
+                entries = emptyMap()
+                catalogError = error.message ?: "No se pudo consultar el catálogo. Comprueba tu conexión."
+            } finally {
+                isLoading = false
+            }
+        }
+    }
+
     val opened = catalog.firstOrNull { it.id == openedId }
     val favoriteItems = catalog.filter { it.id in favorites }
     val historyItems = history.mapNotNull { id -> catalog.firstOrNull { it.id == id } }
@@ -73,6 +102,29 @@ fun HomeScreen() {
     fun toggleFavorite(item: CatalogTitle) {
         favorites = if (item.id in favorites) favorites - item.id else favorites + item.id
         prefs.edit().putStringSet("favorites", favorites.toSet()).apply()
+    }
+    fun playTitle(item: CatalogTitle) {
+        val entry = entries[item.id]
+        if (entry == null) {
+            playbackMessage = "No se encontró la referencia del título. Vuelve a buscarlo."
+            return
+        }
+        playbackMessage = "Buscando un archivo de reproducción con licencia abierta…"
+        scope.launch {
+            try {
+                val asset = repository.playback(entry)
+                if (asset == null) {
+                    playbackMessage = "Este título no tiene un archivo MP4 con licencia abierta disponible en la fuente."
+                } else {
+                    playbackUrl = asset.url
+                    playbackTitle = asset.title ?: item.name
+                    playbackMessage = null
+                    showDemoPlayer = true
+                }
+            } catch (error: Exception) {
+                playbackMessage = error.message ?: "No se pudo resolver el archivo de reproducción."
+            }
+        }
     }
 
     Scaffold(
@@ -95,9 +147,23 @@ fun HomeScreen() {
         }
     ) { padding ->
         when {
-            showDemoPlayer -> DemoPlayerScreen(onBack = { showDemoPlayer = false }, modifier = Modifier.padding(padding))
-            opened != null -> DetailsScreen(opened, opened.id in favorites, { toggleFavorite(opened) }, seriesRepository.getSeasons(opened.id), { openedId = null }, { showDemoPlayer = true }, Modifier.padding(padding))
-            tab == "Buscar" -> SearchScreen(catalog, query, { query = it }, ::openTitle, Modifier.padding(padding))
+            showDemoPlayer && playbackUrl != null -> DemoPlayerScreen(
+                url = playbackUrl!!,
+                title = playbackTitle,
+                onBack = { showDemoPlayer = false },
+                modifier = Modifier.padding(padding)
+            )
+            opened != null -> DetailsScreen(
+                opened,
+                opened.id in favorites,
+                { toggleFavorite(opened) },
+                emptyList(),
+                { openedId = null },
+                { playTitle(opened) },
+                playbackMessage,
+                Modifier.padding(padding)
+            )
+            tab == "Buscar" -> SearchScreen(catalog, query, { query = it }, ::openTitle, isLoading, catalogError, Modifier.padding(padding))
             tab == "Favoritos" -> FavoritesScreen(favoriteItems, ::openTitle, ::toggleFavorite, Modifier.padding(padding))
             tab == "Mi espacio" -> MySpaceScreen(historyItems, ::openTitle, {
                 history = emptyList()
@@ -161,11 +227,11 @@ private fun HomeContent(titles: List<CatalogTitle>, category: String, onCategory
         val movies = matches.filter { it.type == "Película" }
         val series = matches.filter { it.type == "Serie" }
         SectionHeader("Películas", "Buscar", onSearch)
-        if (movies.isEmpty()) EmptyHint("No hay películas de esta categoría en la demo.") else PosterRow(movies, onOpen)
+        if (movies.isEmpty()) EmptyHint("No hay películas para mostrar. Busca un título o revisa tu conexión.") else PosterRow(movies, onOpen)
         Spacer(Modifier.height(18.dp))
         SectionHeader("Series", "Ver catálogo", onSearch)
-        if (series.isEmpty()) EmptyHint("No hay series de esta categoría en la demo.") else PosterRow(series, onOpen)
-        Text("Catálogo de demostración. Las fuentes reales se conectarán en una etapa posterior.", color = Color(0xFF687487), fontSize = 10.sp, modifier = Modifier.padding(20.dp))
+        if (series.isEmpty()) EmptyHint("La fuente de contenido abierto ofrece principalmente películas.") else PosterRow(series, onOpen)
+        Text("Catálogo consultado en Internet Archive · contenido con licencia abierta.", color = Color(0xFF687487), fontSize = 10.sp, modifier = Modifier.padding(20.dp))
     }
 }
 
@@ -268,18 +334,18 @@ private fun DemoPoster(item: CatalogTitle, modifier: Modifier = Modifier) {
         Surface(Modifier.align(Alignment.TopEnd).padding(7.dp), color = Color(0xCC101722), shape = RoundedCornerShape(6.dp)) {
             Text("★ " + item.rating, color = Color(0xFFFFD477), fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp))
         }
-        Text("DEMO", color = Color.White.copy(alpha = 0.65f), fontSize = 8.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.BottomStart).padding(9.dp))
+        Text("ARCHIVE", color = Color.White.copy(alpha = 0.65f), fontSize = 8.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.BottomStart).padding(9.dp))
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SearchScreen(titles: List<CatalogTitle>, query: String, onQuery: (String) -> Unit, onOpen: (CatalogTitle) -> Unit, modifier: Modifier = Modifier) {
+private fun SearchScreen(titles: List<CatalogTitle>, query: String, onQuery: (String) -> Unit, onOpen: (CatalogTitle) -> Unit, isLoading: Boolean, error: String?, modifier: Modifier = Modifier) {
     val results = CatalogSearch.search(titles, query)
     Column(modifier.fillMaxSize().padding(horizontal = 20.dp).verticalScroll(rememberScrollState())) {
         Spacer(Modifier.height(24.dp))
         Text("Buscar", color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
-        Text("Explora películas y series del catálogo.", color = muted, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp, bottom = 18.dp))
+        Text("Busca títulos disponibles en Internet Archive.", color = muted, fontSize = 13.sp, modifier = Modifier.padding(top = 5.dp, bottom = 18.dp))
         OutlinedTextField(
             value = query, onValueChange = onQuery, modifier = Modifier.fillMaxWidth(), singleLine = true,
             placeholder = { Text("Título, género o tipo...", color = Color(0xFF758196)) },
@@ -287,7 +353,7 @@ private fun SearchScreen(titles: List<CatalogTitle>, query: String, onQuery: (St
             colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White, focusedBorderColor = accent, unfocusedBorderColor = Color(0xFF293548), cursorColor = accent, focusedContainerColor = panel, unfocusedContainerColor = panel)
         )
         Spacer(Modifier.height(22.dp))
-        Text(if (query.isBlank()) "Catálogo de ejemplo" else "Resultados (" + results.size + ")", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+        Text(if (query.isBlank()) "Películas disponibles" else "Resultados (" + results.size + ")", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(14.dp))
         if (results.isEmpty()) EmptyHint("No hay coincidencias en los datos de demostración.")
         else results.forEach { MediaRow(it) { onOpen(it) } }
@@ -355,7 +421,7 @@ private fun MediaRow(item: CatalogTitle, onClick: () -> Unit) {
 }
 
 @Composable
-private fun DetailsScreen(item: CatalogTitle, isFavorite: Boolean, onFavorite: () -> Unit, seasons: List<Season>, onBack: () -> Unit, onPlayDemo: () -> Unit, modifier: Modifier = Modifier) {
+private fun DetailsScreen(item: CatalogTitle, isFavorite: Boolean, onFavorite: () -> Unit, seasons: List<Season>, onBack: () -> Unit, onPlay: () -> Unit, playbackMessage: String?, modifier: Modifier = Modifier) {
     var selectedSeason by remember(item.id, seasons) { mutableStateOf(seasons.firstOrNull()?.number ?: 1) }
     val visibleSeason = seasons.firstOrNull { it.number == selectedSeason } ?: seasons.firstOrNull()
 
@@ -376,7 +442,7 @@ private fun DetailsScreen(item: CatalogTitle, isFavorite: Boolean, onFavorite: (
             Spacer(Modifier.height(24.dp))
             Text("Temporadas", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
             if (seasons.isEmpty()) {
-                EmptyHint("Las temporadas estarán disponibles al conectar el catálogo.")
+                EmptyHint("Esta fuente no proporciona temporadas para este título.")
             } else {
                 Row(
                     Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 14.dp).horizontalScroll(rememberScrollState()),
@@ -414,14 +480,14 @@ private fun DetailsScreen(item: CatalogTitle, isFavorite: Boolean, onFavorite: (
         }
         Spacer(Modifier.height(10.dp))
         Button(
-            onClick = onPlayDemo,
+            onClick = onPlay,
             modifier = Modifier.fillMaxWidth().height(50.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1A3440), contentColor = accent),
             shape = RoundedCornerShape(14.dp)
         ) {
-            Text("▶   Probar reproductor con vídeo de muestra", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            Text("▶   Reproducir título", fontWeight = FontWeight.Bold, fontSize = 12.sp)
         }
-        Text("Se abrirá un clip de prueba independiente; no es el contenido de esta ficha.", color = Color(0xFF78869A), fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp))
+        playbackMessage?.let { Text(it, color = Color(0xFF9DB8C4), fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp)) }
     }
 }
 
@@ -495,7 +561,7 @@ private fun SettingsScreen(
                 Text("Acerca de VMOX PLAY", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 Text("Versión 1.0 · Etapa inicial", color = accent, fontSize = 11.sp, modifier = Modifier.padding(top = 7.dp))
                 Text(
-                    "El catálogo y los episodios visibles actualmente son datos de demostración. El reproductor ya cuenta con un clip técnico de prueba; las fuentes de contenido se conectarán únicamente después de validar la aplicación base.",
+                    "El catálogo se consulta en Internet Archive. La reproducción se habilita cuando el elemento ofrece un archivo compatible con licencia abierta.",
                     color = muted, fontSize = 11.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 10.dp)
                 )
                 Text("Tus favoritos y tu historial se almacenan localmente en este dispositivo.", color = muted, fontSize = 11.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 8.dp))
