@@ -177,13 +177,14 @@ class MovEngineeCatalogRepositoryTest {
 
         override suspend fun search(query: CatalogQuery): CatalogPage {
             receivedQueries += query
-            if (returnEmptyForTextQuery && !query.text.isNullOrBlank()) {
+            val queryText = query.text
+            if (returnEmptyForTextQuery && !queryText.isNullOrBlank()) {
                 return CatalogPage(emptyList(), query.page, false)
             }
 
             val matches = catalog.filter { item ->
-                query.text.isNullOrBlank() ||
-                    item.title.contains(query.text, ignoreCase = true)
+                queryText.isNullOrBlank() ||
+                    item.title.contains(queryText, ignoreCase = true)
             }
             val startIndex = (query.page - 1) * query.pageSize
             val pageItems = matches.drop(startIndex).take(query.pageSize)

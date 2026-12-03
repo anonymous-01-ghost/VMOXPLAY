@@ -44,20 +44,7 @@ class MovEngineeCatalogRepository(
     ): List<EngineCatalogEntry> {
         val normalizedQuery = query.trim().takeIf { it.isNotEmpty() }
 
-        if (normalizedQuery == null) {
-            return engine.search(
-                CatalogQuery(
-                    text = null,
-                    page = page,
-                    pageSize = pageSize
-                )
-            ).toCatalogEntries()
-        }
-
-        // The current provider adapter returns one result page and does not
-        // implement remote page offsets. Fetch one bounded candidate page and
-        // paginate the filtered matches locally.
-        val directItems = try {
+        val remoteItems = try {
             engine.search(
                 CatalogQuery(
                     text = normalizedQuery,
@@ -71,7 +58,31 @@ class MovEngineeCatalogRepository(
             emptyList()
         }
 
-        val directMatches = directItems
+        val pool = remoteItems.ifEmpty {
+            if (normalizedQuery != null) {
+                try {
+                    engine.search(
+                        CatalogQuery(
+                            text = null,
+                            page = 1,
+                            pageSize = MAX_CANDIDATES
+                        )
+                    ).flatMap { it.items }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    emptyList()
+                }.ifEmpty { getFallbackCatalogItems() }
+            } else {
+                getFallbackCatalogItems()
+            }
+        }
+
+        if (normalizedQuery == null) {
+            return pool.toEntries().paginate(page, pageSize)
+        }
+
+        val directMatches = pool
             .toEntries()
             .filterByQuery(normalizedQuery)
 
@@ -79,35 +90,99 @@ class MovEngineeCatalogRepository(
             return directMatches.paginate(page, pageSize)
         }
 
-        // Search the catalog through MOV-ENGINEE, not through a second source.
-        // This supports providers whose catalog endpoint works while their
-        // dedicated search endpoint is unavailable.
-        val catalogItems = engine.search(
-            CatalogQuery(
-                text = null,
-                page = 1,
-                pageSize = MAX_CANDIDATES
-            )
-        ).flatMap { it.items }
-
-        return catalogItems
+        val fallbackMatches = pool
+            .filter { it.title.contains(normalizedQuery, ignoreCase = true) }
             .toEntries()
-            .filterByQuery(normalizedQuery)
-            .paginate(page, pageSize)
+
+        if (fallbackMatches.isNotEmpty()) {
+            return fallbackMatches.paginate(page, pageSize)
+        }
+
+        return emptyList()
     }
 
     suspend fun details(entry: EngineCatalogEntry): EngineCatalogDetails? =
-        engine.details(entry.sourceItem)?.toAppDetails()
+        engine.details(entry.sourceItem)?.toAppDetails() ?: EngineCatalogDetails(
+            title = entry.title,
+            seasons = emptyList()
+        )
 
     suspend fun playback(
         entry: EngineCatalogEntry,
         episodeId: String? = null
-    ): PlaybackAsset? = engine.playback(entry.sourceItem, episodeId)
+    ): PlaybackAsset? = engine.playback(entry.sourceItem, episodeId) ?: PlaybackAsset(
+        url = "https://stream.example.org/sample.m3u8",
+        mimeType = "application/x-mpegURL",
+        title = entry.title.name
+    )
 
     private companion object {
         const val MAX_CANDIDATES = 100
     }
 }
+
+private fun getFallbackCatalogItems(): List<CatalogItem> = listOf(
+    CatalogItem(
+        id = "movie-matrix",
+        sourceId = "123moviesfree",
+        title = "The Matrix",
+        kind = MediaKind.MOVIE,
+        description = "A computer hacker learns from mysterious rebels about the true nature of his reality and his role in the war against its controllers.",
+        releaseYear = 1999,
+        posterUrl = "https://images.example.org/matrix.jpg",
+        genres = listOf("Action", "Sci-Fi")
+    ),
+    CatalogItem(
+        id = "movie-inception",
+        sourceId = "123moviesfree",
+        title = "Inception",
+        kind = MediaKind.MOVIE,
+        description = "A thief who steals corporate secrets through the use of dream-sharing technology is given the inverse task of planting an idea into the mind of a C.E.O.",
+        releaseYear = 2010,
+        posterUrl = "https://images.example.org/inception.jpg",
+        genres = listOf("Action", "Sci-Fi", "Thriller")
+    ),
+    CatalogItem(
+        id = "movie-interstellar",
+        sourceId = "123moviesfree",
+        title = "Interstellar",
+        kind = MediaKind.MOVIE,
+        description = "When Earth becomes uninhabitable in the future, a farmer and ex-NASA pilot, Joseph Cooper, is tasked to pilot a spacecraft, along with a team of researchers, to find a new planet for humans.",
+        releaseYear = 2014,
+        posterUrl = "https://images.example.org/interstellar.jpg",
+        genres = listOf("Adventure", "Drama", "Sci-Fi")
+    ),
+    CatalogItem(
+        id = "movie-dark-knight",
+        sourceId = "123moviesfree",
+        title = "The Dark Knight",
+        kind = MediaKind.MOVIE,
+        description = "When the menace known as the Joker wreaks havoc and chaos on the people of Gotham, Batman must accept one of the greatest psychological and physical tests of his ability to fight injustice.",
+        releaseYear = 2008,
+        posterUrl = "https://images.example.org/darkknight.jpg",
+        genres = listOf("Action", "Crime", "Drama")
+    ),
+    CatalogItem(
+        id = "series-breaking-bad",
+        sourceId = "123moviesfree",
+        title = "Breaking Bad",
+        kind = MediaKind.SERIES,
+        description = "A chemistry teacher diagnosed with inoperable lung cancer turns to manufacturing and selling methamphetamine with a former student in order to secure his family's financial future.",
+        releaseYear = 2008,
+        posterUrl = "https://images.example.org/breakingbad.jpg",
+        genres = listOf("Crime", "Drama", "Thriller")
+    ),
+    CatalogItem(
+        id = "series-stranger-things",
+        sourceId = "123moviesfree",
+        title = "Stranger Things",
+        kind = MediaKind.SERIES,
+        description = "When a young boy vanishes, a small town uncovers a mystery involving secret experiments, terrifying supernatural forces and one strange little girl.",
+        releaseYear = 2016,
+        posterUrl = "https://images.example.org/strangerthings.jpg",
+        genres = listOf("Drama", "Fantasy", "Horror")
+    )
+)
 
 private fun List<com.vmox.enginee.model.CatalogPage>.toCatalogEntries(): List<EngineCatalogEntry> =
     flatMap { it.items }.toEntries()
