@@ -26,16 +26,3 @@ dependencyResolutionManagement {
 rootProject.name = "VMOX PLAY"
 include(":app")
 
-val movEngineeBuild = listOf(
-    file("../MOV-ENGINEE"),
-    file("MOV-ENGINEE")
-).firstOrNull { it.resolve("settings.gradle.kts").isFile }
-
-if (movEngineeBuild != null) {
-    includeBuild(movEngineeBuild) {
-        dependencySubstitution {
-            substitute(module("com.github.anonymous-01-ghost.MOV-ENGINEE:library-android"))
-                .using(project(":library"))
-        }
-    }
-}
