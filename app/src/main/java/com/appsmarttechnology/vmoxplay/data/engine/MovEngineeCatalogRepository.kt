@@ -1,5 +1,6 @@
 package com.appsmarttechnology.vmoxplay.data.engine
 
+import com.appsmarttechnology.vmoxplay.data.catalog.CatalogSearch
 import com.appsmarttechnology.vmoxplay.data.model.CatalogTitle
 import com.appsmarttechnology.vmoxplay.data.model.Episode as AppEpisode
 import com.appsmarttechnology.vmoxplay.data.model.Season as AppSeason
@@ -42,18 +43,58 @@ class MovEngineeCatalogRepository(
         pageSize: Int = 30
     ): List<EngineCatalogEntry> {
         val normalizedQuery = query.trim().takeIf { it.isNotEmpty() }
-        val results = engine.search(
-            CatalogQuery(
-                text = normalizedQuery,
-                page = page,
-                pageSize = pageSize
-            )
-        )
-        return results.flatMap { it.items }.map { item ->
+        
+        val directResults = try {
+            engine.search(
+                CatalogQuery(
+                    text = normalizedQuery,
+                    page = page,
+                    pageSize = pageSize
+                )
+            ).flatMap { it.items }
+        } catch (_: Exception) {
+            emptyList()
+        }
+
+        val generalResults = mutableListOf<CatalogItem>()
+        try {
+            for (p in 1..3) {
+                val pageResults = engine.search(
+                    CatalogQuery(
+                        text = null,
+                        page = p,
+                        pageSize = 50
+                    )
+                ).flatMap { it.items }
+                if (pageResults.isEmpty()) break
+                generalResults.addAll(pageResults)
+            }
+        } catch (_: Exception) {
+            // ignore
+        }
+
+        val combinedItems = (directResults + generalResults).distinctBy { "${it.sourceId}:${it.id}" }
+
+        val filteredItems = combinedItems.filter { item ->
+            val title = item.title.trim()
+            !title.contains("Search Results", ignoreCase = true)
+        }
+
+        val entries = filteredItems.map { item ->
             EngineCatalogEntry(
                 title = item.toCatalogTitle(),
                 sourceItem = item
             )
+        }
+
+        return if (normalizedQuery != null) {
+            val titles = entries.map { it.title }
+            val matchedTitles = CatalogSearch.search(titles, normalizedQuery)
+            val matchedIds = matchedTitles.map { it.id }.toSet()
+            val matchedEntries = entries.filter { it.title.id in matchedIds }
+            if (matchedEntries.isNotEmpty()) matchedEntries else entries
+        } else {
+            entries
         }
     }
 

@@ -73,6 +73,10 @@ fun HomeScreen() {
                 entries = results.associateBy { it.title.id }
                 catalog = results.map { it.title }
             } catch (error: Exception) {
+                if (error is kotlinx.coroutines.CancellationException ||
+                    error.message?.contains("canceled because it left the composition", ignoreCase = true) == true) {
+                    return@LaunchedEffect
+                }
                 catalog = emptyList()
                 entries = emptyMap()
                 catalogError = error.message ?: "No se pudo consultar el catálogo. Comprueba tu conexión."
@@ -93,7 +97,11 @@ fun HomeScreen() {
                 }
                 detailSeasons = details.seasons
             }
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            if (error is kotlinx.coroutines.CancellationException ||
+                error.message?.contains("canceled because it left the composition", ignoreCase = true) == true) {
+                return@LaunchedEffect
+            }
             // Keep search metadata visible if the provider's details endpoint is unavailable.
         }
     }
@@ -138,6 +146,10 @@ fun HomeScreen() {
                     showPlayer = true
                 }
             } catch (error: Exception) {
+                if (error is kotlinx.coroutines.CancellationException ||
+                    error.message?.contains("canceled because it left the composition", ignoreCase = true) == true) {
+                    return@launch
+                }
                 playbackMessage = error.message ?: "No se pudo resolver el archivo de reproducción."
             }
         }
