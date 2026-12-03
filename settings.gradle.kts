@@ -25,3 +25,10 @@ dependencyResolutionManagement {
 
 rootProject.name = "VMOX PLAY"
 include(":app")
+
+includeBuild("../MOV-ENGINEE") {
+    dependencySubstitution {
+        substitute(module("com.github.anonymous-01-ghost.MOV-ENGINEE:library-android"))
+            .using(project(":library"))
+    }
+}

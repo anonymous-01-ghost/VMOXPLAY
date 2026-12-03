@@ -41,7 +41,7 @@ private val categoryOptions = listOf("Todo", "Películas")
 @Composable
 fun HomeScreen() {
     val context = LocalContext.current
-    val repository = remember { MovEngineeRuntime.flmsFreeRepository() }
+    val repository = remember { MovEngineeRuntime.internetArchiveRepository() }
     val scope = rememberCoroutineScope()
     val prefs = remember(context) { context.getSharedPreferences("vmox_user_library", Context.MODE_PRIVATE) }
     var catalog by remember { mutableStateOf(emptyList<CatalogTitle>()) }
@@ -65,7 +65,7 @@ fun HomeScreen() {
 
     LaunchedEffect(tab, query, repository) {
         if (tab == "Inicio" || tab == "Buscar") {
-            if (query.isNotBlank()) delay(450)
+            if (query.isNotBlank()) delay(200)
             isLoading = true
             catalogError = null
             try {
@@ -251,7 +251,7 @@ private fun HomeContent(titles: List<CatalogTitle>, category: String, onCategory
         Spacer(Modifier.height(18.dp))
         SectionHeader("Series", "Ver catálogo", onSearch)
         if (series.isEmpty() && !isLoading) EmptyHint("Esta fuente no tiene catálogo de series.") else if (!isLoading) PosterRow(series, onOpen)
-        Text("Catálogo consultado mediante MOV-ENGINEE (Internet Archive) · contenido con licencia abierta.", color = Color(0xFF687487), fontSize = 10.sp, modifier = Modifier.padding(20.dp))
+        Text("Catálogo consultado mediante la librería MOV-ENGINEE.", color = Color(0xFF687487), fontSize = 10.sp, modifier = Modifier.padding(20.dp))
     }
 }
 
@@ -354,7 +354,7 @@ private fun DemoPoster(item: CatalogTitle, modifier: Modifier = Modifier) {
         Surface(Modifier.align(Alignment.TopEnd).padding(7.dp), color = Color(0xCC101722), shape = RoundedCornerShape(6.dp)) {
             Text("★ " + item.rating, color = Color(0xFFFFD477), fontSize = 9.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp))
         }
-        Text("ARCHIVE", color = Color.White.copy(alpha = 0.65f), fontSize = 8.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.BottomStart).padding(9.dp))
+        Text("MOV-ENGINEE", color = Color.White.copy(alpha = 0.65f), fontSize = 8.sp, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.BottomStart).padding(9.dp))
     }
 }
 
@@ -589,7 +589,7 @@ private fun SettingsScreen(
                 Text("Acerca de VMOX PLAY", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
                 Text("Versión 1.0 · Etapa inicial", color = accent, fontSize = 11.sp, modifier = Modifier.padding(top = 7.dp))
                 Text(
-                    "El catálogo se consulta en Internet Archive. La reproducción se habilita cuando el elemento ofrece un archivo compatible con licencia abierta.",
+                    "El catálogo y la reproducción se consultan a través de la librería MOV-ENGINEE y sus fuentes de medios asociadas.",
                     color = muted, fontSize = 11.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 10.dp)
                 )
                 Text("Tus favoritos y tu historial se almacenan localmente en este dispositivo.", color = muted, fontSize = 11.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 8.dp))
