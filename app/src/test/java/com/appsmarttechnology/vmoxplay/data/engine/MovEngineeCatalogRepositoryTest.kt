@@ -1,7 +1,10 @@
 package com.appsmarttechnology.vmoxplay.data.engine
 
 import com.vmox.enginee.model.CatalogItem
+import com.vmox.enginee.model.Episode as EngineEpisode
+import com.vmox.enginee.model.MediaDetails
 import com.vmox.enginee.model.MediaKind
+import com.vmox.enginee.model.Season as EngineSeason
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -48,4 +51,42 @@ class MovEngineeCatalogRepositoryTest {
         assertEquals("S", mapped.initial)
         assertEquals("Sin sinopsis disponible.", mapped.synopsis)
     }
+    @Test
+    fun extractedSeriesDetailsMapSeasonsAndEpisodesToAppModels() {
+        val item = CatalogItem(
+            id = "series-03",
+            sourceId = "catalog-c",
+            title = "Sample Series",
+            kind = MediaKind.SERIES,
+            description = "Catalog description"
+        )
+        val details = MediaDetails(
+            item = item,
+            synopsis = "Full series synopsis",
+            seasons = listOf(
+                EngineSeason(
+                    number = 1,
+                    title = "First season",
+                    episodes = listOf(
+                        EngineEpisode(
+                            id = "episode-1",
+                            number = 1,
+                            title = "Pilot",
+                            description = "The first episode."
+                        )
+                    )
+                )
+            )
+        )
+
+        val mapped = details.toAppDetails()
+
+        assertEquals("Full series synopsis", mapped.title.synopsis)
+        assertEquals(1, mapped.seasons.size)
+        assertEquals(1, mapped.seasons.single().number)
+        assertEquals("Pilot", mapped.seasons.single().episodes.single().name)
+        assertEquals("Duración no disponible", mapped.seasons.single().episodes.single().duration)
+        assertEquals("The first episode.", mapped.seasons.single().episodes.single().synopsis)
+    }
+
 }
