@@ -106,18 +106,37 @@
                 </LinearLayout>
             </LinearLayout>
 
-            <Button
-                android:id="@+id/btnPlay"
+            <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="54dp"
+                android:layout_height="wrap_content"
                 android:layout_marginTop="18dp"
-                android:background="@drawable/bg_button"
-                android:stateListAnimator="@null"
-                android:text="▶  Reproducir"
-                android:textColor="@color/on_accent"
-                android:textSize="14sp"
-                android:textStyle="bold"
-                tools:ignore="HardcodedText" />
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btnPlay"
+                    android:layout_width="0dp"
+                    android:layout_height="54dp"
+                    android:layout_weight="1"
+                    android:background="@drawable/bg_button"
+                    android:stateListAnimator="@null"
+                    android:text="▶  Reproducir"
+                    android:textColor="@color/on_accent"
+                    android:textSize="14sp"
+                    android:textStyle="bold"
+                    tools:ignore="HardcodedText" />
+
+                <Button
+                    android:id="@+id/btnFavorite"
+                    android:layout_width="54dp"
+                    android:layout_height="54dp"
+                    android:layout_marginStart="10dp"
+                    android:background="@drawable/bg_input"
+                    android:stateListAnimator="@null"
+                    android:text="☆"
+                    android:textColor="@color/accent"
+                    android:textSize="24sp"
+                    tools:ignore="HardcodedText" />
+            </LinearLayout>
 
             <TextView
                 android:id="@+id/txtOverview"

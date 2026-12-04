@@ -2,6 +2,8 @@ package com.appsmarttechnology.vmoxplay
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
@@ -10,17 +12,23 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.ProgressBar
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.appsmarttechnology.vmoxplay.data.CatalogApi
 import com.appsmarttechnology.vmoxplay.data.DomSearchEngine
+import com.appsmarttechnology.vmoxplay.data.DownloadStore
+import com.appsmarttechnology.vmoxplay.data.FavoritesStore
 import com.appsmarttechnology.vmoxplay.data.HistoryEntry
 import com.appsmarttechnology.vmoxplay.data.HistoryStore
 import com.appsmarttechnology.vmoxplay.data.HttpSearchEngine
 import com.appsmarttechnology.vmoxplay.data.SearchResult
+import com.appsmarttechnology.vmoxplay.ui.DownloadAdapter
 import com.appsmarttechnology.vmoxplay.ui.HistoryAdapter
 import com.appsmarttechnology.vmoxplay.ui.MovieAdapter
 import kotlinx.coroutines.Dispatchers
@@ -29,37 +37,70 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Pantalla 1: el buscador y la sección "Continuar viendo".
+ * Portada con tres secciones: Películas, Series y Mi lista (continuar viendo + favoritos).
  */
 class MainActivity : AppCompatActivity() {
 
+    private enum class Tab { MOVIES, SERIES, DOWNLOADS, MY_LIST }
+
     private lateinit var inputQuery: EditText
+    private lateinit var searchRow: View
     private lateinit var recyclerMovies: RecyclerView
     private lateinit var recyclerHistory: RecyclerView
     private lateinit var historySection: View
     private lateinit var progressSearch: ProgressBar
     private lateinit var txtStatus: TextView
+    private lateinit var txtEmpty: TextView
+    private lateinit var tabMovies: TextView
+    private lateinit var tabSeries: TextView
+    private lateinit var tabDownloads: TextView
+    private lateinit var tabMyList: TextView
+    private lateinit var recyclerDownloads: RecyclerView
     private lateinit var searchWebView: WebView
 
     private lateinit var adapter: MovieAdapter
     private lateinit var historyAdapter: HistoryAdapter
+    private lateinit var downloadAdapter: DownloadAdapter
     private lateinit var historyStore: HistoryStore
+    private lateinit var favoritesStore: FavoritesStore
     private lateinit var domEngine: DomSearchEngine
+
+    private val downloadHandler = Handler(Looper.getMainLooper())
+    private val downloadPoll = object : Runnable {
+        override fun run() {
+            refreshDownloads()
+            downloadHandler.postDelayed(this, 1_000)
+        }
+    }
+
+    private var currentTab = Tab.MOVIES
     private var searchJob: Job? = null
+    private var loadJob: Job? = null
+    private var nextPage: Int? = null
+    private var isLoading = false
+    private var isSearching = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
         inputQuery = findViewById(R.id.inputQuery)
+        searchRow = findViewById(R.id.searchRow)
         recyclerMovies = findViewById(R.id.recyclerMovies)
         recyclerHistory = findViewById(R.id.recyclerHistory)
         historySection = findViewById(R.id.historySection)
         progressSearch = findViewById(R.id.progressSearch)
         txtStatus = findViewById(R.id.txtStatus)
+        txtEmpty = findViewById(R.id.txtEmpty)
+        tabMovies = findViewById(R.id.tabMovies)
+        tabSeries = findViewById(R.id.tabSeries)
+        tabDownloads = findViewById(R.id.tabDownloads)
+        tabMyList = findViewById(R.id.tabMyList)
+        recyclerDownloads = findViewById(R.id.recyclerDownloads)
         searchWebView = findViewById(R.id.searchWebView)
 
         historyStore = HistoryStore(this)
+        favoritesStore = FavoritesStore(this)
 
         adapter = MovieAdapter(::openDetail)
         recyclerMovies.layoutManager = GridLayoutManager(this, 3)
@@ -70,6 +111,10 @@ class MainActivity : AppCompatActivity() {
         recyclerHistory.layoutManager =
             LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
         recyclerHistory.adapter = historyAdapter
+
+        downloadAdapter = DownloadAdapter(::openDownload, ::deleteDownload)
+        recyclerDownloads.layoutManager = LinearLayoutManager(this)
+        recyclerDownloads.adapter = downloadAdapter
 
         domEngine = DomSearchEngine(searchWebView).apply { configure() }
 
@@ -83,30 +128,222 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        showStatus("Escribe un título o pega la URL de una ficha para abrirla directamente.")
+        recyclerMovies.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                if (dy <= 0 || isSearching || isLoading) return
+                if (!recyclerView.canScrollVertically(1)) loadNextPage()
+            }
+        })
+
+        tabMovies.setOnClickListener { selectTab(Tab.MOVIES) }
+        tabSeries.setOnClickListener { selectTab(Tab.SERIES) }
+        tabDownloads.setOnClickListener { selectTab(Tab.DOWNLOADS) }
+        tabMyList.setOnClickListener { selectTab(Tab.MY_LIST) }
+
+        selectTab(Tab.MOVIES)
     }
 
     override fun onResume() {
         super.onResume()
-        refreshHistory()
+        when (currentTab) {
+            Tab.MY_LIST -> loadMyList()
+            Tab.DOWNLOADS -> loadDownloads()
+            else -> Unit
+        }
     }
 
-    private fun refreshHistory() {
-        val entries = historyStore.recent(12)
-        historyAdapter.submit(entries)
-        updateHistoryVisibility()
+    override fun onPause() {
+        super.onPause()
+        downloadHandler.removeCallbacks(downloadPoll)
     }
 
-    private fun updateHistoryVisibility() {
-        val hasHistory = historyAdapter.itemCount > 0
-        val hasResults = !adapter.isEmpty()
-        historySection.visibility = if (hasHistory && !hasResults) View.VISIBLE else View.GONE
+    // ---------------------------------------------------------------- Pestañas
+
+    private fun selectTab(tab: Tab) {
+        if (searchJob?.isActive == true) searchJob?.cancel()
+        if (loadJob?.isActive == true) loadJob?.cancel()
+        downloadHandler.removeCallbacks(downloadPoll)
+        isLoading = false
+
+        currentTab = tab
+        isSearching = false
+        nextPage = null
+        inputQuery.setText("")
+        inputQuery.clearFocus()
+        hideKeyboard()
+
+        tabMovies.setTextColor(color(if (tab == Tab.MOVIES) R.color.accent else R.color.text_muted))
+        tabSeries.setTextColor(color(if (tab == Tab.SERIES) R.color.accent else R.color.text_muted))
+        tabDownloads.setTextColor(color(if (tab == Tab.DOWNLOADS) R.color.accent else R.color.text_muted))
+        tabMyList.setTextColor(color(if (tab == Tab.MY_LIST) R.color.accent else R.color.text_muted))
+
+        searchRow.isVisible = tab == Tab.MOVIES || tab == Tab.SERIES
+        historySection.isVisible = tab == Tab.MY_LIST
+        recyclerMovies.isVisible = tab != Tab.DOWNLOADS
+        recyclerDownloads.isVisible = tab == Tab.DOWNLOADS
+        progressSearch.isVisible = false
+        txtEmpty.isVisible = false
+        adapter.submit(emptyList())
+
+        when (tab) {
+            Tab.MOVIES -> {
+                txtStatus.text = "Películas del catálogo"
+                loadCatalog("movie", reset = true)
+            }
+
+            Tab.SERIES -> {
+                txtStatus.text = "Series del catálogo"
+                loadCatalog("serie", reset = true)
+            }
+
+            Tab.DOWNLOADS -> loadDownloads()
+            Tab.MY_LIST -> loadMyList()
+        }
     }
+
+    // ---------------------------------------------------------------- Descargas
+
+    private fun loadDownloads() {
+        DownloadStore.resume(this)
+        refreshDownloads()
+        downloadHandler.removeCallbacks(downloadPoll)
+        downloadHandler.postDelayed(downloadPoll, 1_000)
+    }
+
+    private fun refreshDownloads() {
+        if (currentTab != Tab.DOWNLOADS) return
+        val entries = DownloadStore.entries(this)
+        downloadAdapter.submit(entries)
+
+        val completed = entries.count { it.isCompleted }
+        val active = entries.count { it.isActive }
+        txtStatus.text = when {
+            entries.isEmpty() -> "Sin descargas todavía"
+            active > 0 -> "$completed descargadas · $active en curso"
+            else -> "$completed descargas disponibles sin conexión"
+        }
+
+        if (entries.isEmpty()) {
+            showEmpty("Descarga un vídeo desde el reproductor con el botón ⤓ y aparecerá aquí.")
+        } else {
+            txtEmpty.isVisible = false
+        }
+    }
+
+    private fun openDownload(entry: DownloadStore.Entry) {
+        if (!entry.isCompleted) {
+            if (entry.isFailed) {
+                retryDownload(entry)
+            } else {
+                toast("La descarga todavía no ha terminado.")
+            }
+            return
+        }
+        val intent = Intent(this, PlayerActivity::class.java)
+            .putExtra(PlayerActivity.EXTRA_PAGE_URL, entry.pageUrl.ifBlank { entry.url })
+            .putExtra(PlayerActivity.EXTRA_HISTORY_KEY, entry.historyKey)
+            .putExtra(PlayerActivity.EXTRA_TITLE, entry.title)
+            .putExtra(PlayerActivity.EXTRA_SUBTITLE, entry.subtitle)
+            .putExtra(PlayerActivity.EXTRA_POSTER, entry.poster)
+            .putExtra(PlayerActivity.EXTRA_PLAYER_URL, entry.url)
+        startActivity(intent)
+    }
+
+    private fun retryDownload(entry: DownloadStore.Entry) {
+        DownloadStore.start(
+            this,
+            entry.url,
+            entry.title,
+            entry.subtitle,
+            entry.poster,
+            entry.pageUrl,
+            entry.historyKey
+        )
+        toast("Reintentando descarga…")
+        refreshDownloads()
+    }
+
+    private fun deleteDownload(entry: DownloadStore.Entry) {
+        DownloadStore.remove(this, entry.id)
+        toast("Descarga eliminada")
+        refreshDownloads()
+    }
+
+    private fun toast(message: String) {
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun loadCatalog(kind: String, reset: Boolean) {
+        if (isLoading) return
+        val page = if (reset) 1 else nextPage ?: return
+        isLoading = true
+        if (reset) {
+            progressSearch.isVisible = true
+            txtEmpty.isVisible = false
+        }
+
+        loadJob = lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { CatalogApi.list(kind, page) }.getOrNull()
+            }
+            isLoading = false
+            progressSearch.isVisible = false
+
+            if (result == null || result.items.isEmpty()) {
+                if (reset) {
+                    txtStatus.text = "No se pudo cargar el catálogo. Inténtalo de nuevo."
+                    showEmpty("No hay contenido disponible ahora mismo.")
+                }
+                return@launch
+            }
+
+            if (reset) adapter.submit(result.items) else adapter.append(result.items)
+            nextPage = result.nextPage
+            txtStatus.text = if (kind == "movie") {
+                "${adapter.itemCount} películas · desliza para ver más"
+            } else {
+                "${adapter.itemCount} series · desliza para ver más"
+            }
+        }
+    }
+
+    private fun loadNextPage() {
+        if (currentTab == Tab.MY_LIST || isSearching) return
+        val kind = if (currentTab == Tab.MOVIES) "movie" else "serie"
+        if (nextPage == null) return
+        loadCatalog(kind, reset = false)
+    }
+
+    private fun loadMyList() {
+        val favorites = favoritesStore.all()
+        adapter.submit(favorites.map { it.toSearchResult() })
+        historyAdapter.submit(historyStore.recent(12))
+        historySection.isVisible = historyAdapter.itemCount > 0
+
+        txtStatus.text = when {
+            favorites.isEmpty() && historyAdapter.itemCount == 0 ->
+                "Aún no tienes favoritos ni historial."
+
+            favorites.isEmpty() ->
+                "Sin favoritos todavía · ${historyAdapter.itemCount} en curso"
+
+            else ->
+                "${favorites.size} favoritos · ${historyAdapter.itemCount} en curso"
+        }
+
+        if (favorites.isEmpty()) {
+            showEmpty("Marca títulos con la estrella de su ficha para tenerlos aquí.")
+        } else {
+            txtEmpty.isVisible = false
+        }
+    }
+
+    // ---------------------------------------------------------------- Búsqueda
 
     private fun startSearch() {
         val raw = inputQuery.text.toString().trim()
         if (raw.isEmpty()) {
-            showStatus("Escribe el nombre de una película o serie.")
+            txtStatus.text = "Escribe el nombre de una película o serie."
             return
         }
 
@@ -118,18 +355,19 @@ class MainActivity : AppCompatActivity() {
         hideKeyboard()
         inputQuery.clearFocus()
         searchJob?.cancel()
-        historySection.visibility = View.GONE
-
-        progressSearch.visibility = View.VISIBLE
-        showStatus("Buscando «$raw»…")
+        loadJob?.cancel()
+        isLoading = false
+        isSearching = true
+        nextPage = null
+        progressSearch.isVisible = true
+        txtEmpty.isVisible = false
+        txtStatus.text = "Buscando «$raw»…"
 
         searchJob = lifecycleScope.launch {
-            // 1) API REST del sitio: rápida y fiable.
             val apiResults = withContext(Dispatchers.IO) {
                 runCatching { CatalogApi.search(raw) }.getOrDefault(emptyList())
             }
 
-            // 2) HTML + Jsoup, por si el sitio cambia a renderizado en servidor.
             val htmlResults = if (apiResults.isEmpty()) {
                 withContext(Dispatchers.IO) {
                     runCatching { HttpSearchEngine.search(raw) }.getOrDefault(emptyList())
@@ -138,21 +376,27 @@ class MainActivity : AppCompatActivity() {
                 emptyList()
             }
 
-            // 3) Último recurso: WebView + DOM.
             val results = when {
                 apiResults.isNotEmpty() -> apiResults
                 htmlResults.isNotEmpty() -> htmlResults
                 else -> withContext(Dispatchers.Main) { domEngine.search(raw) }
             }
 
-            progressSearch.visibility = View.GONE
-            adapter.submit(results)
-            updateHistoryVisibility()
+            val wanted = if (currentTab == Tab.SERIES) "Serie" else "Película"
+            val filtered = results.filter { it.kind == wanted }
 
-            if (results.isEmpty()) {
-                showStatus("Sin resultados para «$raw». Prueba otro título o pega la URL de la ficha.")
-            } else {
-                showStatus("${results.size} resultados para «$raw» · toca uno para ver la ficha.")
+            progressSearch.isVisible = false
+            adapter.submit(filtered)
+
+            txtStatus.text = when {
+                filtered.isEmpty() && results.isNotEmpty() ->
+                    "Sin resultados en ${if (wanted == "Serie") "Series" else "Películas"}."
+
+                filtered.isEmpty() -> "Sin resultados para «$raw»."
+                else -> "${filtered.size} resultados para «$raw» · toca uno para ver la ficha."
+            }
+            if (filtered.isEmpty()) {
+                showEmpty("Prueba con otro título o cambia de pestaña.")
             }
         }
     }
@@ -166,7 +410,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openHistoryEntry(entry: HistoryEntry) {
-        // El reproductor resuelve el enlace si no lo tenemos guardado (películas).
         val intent = Intent(this, PlayerActivity::class.java)
             .putExtra(PlayerActivity.EXTRA_PAGE_URL, entry.pageUrl)
             .putExtra(PlayerActivity.EXTRA_HISTORY_KEY, entry.key)
@@ -177,9 +420,14 @@ class MainActivity : AppCompatActivity() {
         startActivity(intent)
     }
 
-    private fun showStatus(message: String) {
-        txtStatus.text = message
+    // ---------------------------------------------------------------- Utilidades
+
+    private fun showEmpty(message: String) {
+        txtEmpty.text = message
+        txtEmpty.isVisible = true
     }
+
+    private fun color(resId: Int): Int = ContextCompat.getColor(this, resId)
 
     private fun hideKeyboard() {
         runCatching {
@@ -190,6 +438,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         searchJob?.cancel()
+        loadJob?.cancel()
         if (::domEngine.isInitialized) domEngine.release()
         if (::searchWebView.isInitialized) {
             runCatching {

@@ -18,4 +18,11 @@ object SourceConfig {
         val host = runCatching { android.net.Uri.parse(pageUrl).host }.getOrNull()
         return if (host.isNullOrBlank()) "$BASE_URL/" else "https://$host/"
     }
+
+    /** Cabeceras usadas al descargar vídeo (el CDN exige Referer del reproductor). */
+    fun downloadHeaders(): Map<String, String> = mapOf(
+        "Referer" to "$BASE_URL/",
+        "Origin" to BASE_URL,
+        "Accept" to "*/*"
+    )
 }

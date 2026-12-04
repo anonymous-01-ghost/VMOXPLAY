@@ -23,6 +23,16 @@ class MovieAdapter(
         notifyDataSetChanged()
     }
 
+    /** Añade resultados de otra página, evitando duplicados. */
+    fun append(results: List<SearchResult>) {
+        val known = items.map { it.pageUrl }.toHashSet()
+        val fresh = results.filter { it.pageUrl.isNotBlank() && known.add(it.pageUrl) }
+        if (fresh.isEmpty()) return
+        val start = items.size
+        items.addAll(fresh)
+        notifyItemRangeInserted(start, fresh.size)
+    }
+
     fun isEmpty(): Boolean = items.isEmpty()
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): MovieHolder {

@@ -20,6 +20,8 @@ import coil.load
 import com.appsmarttechnology.vmoxplay.data.CastMember
 import com.appsmarttechnology.vmoxplay.data.CatalogApi
 import com.appsmarttechnology.vmoxplay.data.EpisodeItem
+import com.appsmarttechnology.vmoxplay.data.FavoriteEntry
+import com.appsmarttechnology.vmoxplay.data.FavoritesStore
 import com.appsmarttechnology.vmoxplay.data.HistoryStore
 import com.appsmarttechnology.vmoxplay.data.SourceConfig
 import com.appsmarttechnology.vmoxplay.data.TitleDetails
@@ -43,12 +45,14 @@ class DetailActivity : AppCompatActivity() {
     }
 
     private lateinit var historyStore: HistoryStore
+    private lateinit var favoritesStore: FavoritesStore
     private lateinit var imgBackdrop: ImageView
     private lateinit var imgPoster: ImageView
     private lateinit var txtTitle: TextView
     private lateinit var txtMeta: TextView
     private lateinit var txtGenres: TextView
     private lateinit var btnPlay: Button
+    private lateinit var btnFavorite: Button
     private lateinit var txtOverview: TextView
     private lateinit var txtCastTitle: TextView
     private lateinit var castScroll: View
@@ -68,6 +72,7 @@ class DetailActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_detail)
         historyStore = HistoryStore(this)
+        favoritesStore = FavoritesStore(this)
 
         pageUrl = intent.getStringExtra(EXTRA_PAGE_URL).orEmpty()
         if (pageUrl.isBlank()) {
@@ -81,6 +86,8 @@ class DetailActivity : AppCompatActivity() {
         txtMeta = findViewById(R.id.txtMeta)
         txtGenres = findViewById(R.id.txtGenres)
         btnPlay = findViewById(R.id.btnPlay)
+        btnFavorite = findViewById(R.id.btnFavorite)
+        btnFavorite.setOnClickListener { toggleFavorite() }
         txtOverview = findViewById(R.id.txtOverview)
         txtCastTitle = findViewById(R.id.txtCastTitle)
         castScroll = findViewById(R.id.castScroll)
@@ -147,6 +154,7 @@ class DetailActivity : AppCompatActivity() {
         }
 
         bindCast(data.cast)
+        updateFavoriteIcon(favoritesStore.contains(data.key))
 
         if (data.isSeries) {
             btnPlay.isVisible = false
@@ -169,10 +177,36 @@ class DetailActivity : AppCompatActivity() {
                     title = data.title,
                     episode = null,
                     poster = data.posterUrl,
-                    historyKey = data.key
+                    historyKey = data.key,
+                    next = null
                 )
             }
         }
+    }
+
+    // ---------------------------------------------------------------- Favoritos
+
+    private fun toggleFavorite() {
+        val data = details ?: return
+        val added = favoritesStore.toggle(
+            FavoriteEntry(
+                title = data.title,
+                pageUrl = data.key,
+                posterUrl = data.posterUrl,
+                year = data.year,
+                kind = if (data.isSeries) "Serie" else "Película"
+            )
+        )
+        updateFavoriteIcon(added)
+        Toast.makeText(
+            this,
+            if (added) "Añadido a Mi lista" else "Quitado de Mi lista",
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    private fun updateFavoriteIcon(isFavorite: Boolean) {
+        btnFavorite.text = if (isFavorite) "★" else "☆"
     }
 
     private fun bindCast(cast: List<CastMember>) {
@@ -307,29 +341,50 @@ class DetailActivity : AppCompatActivity() {
                         .show()
                     return@setOnClickListener
                 }
-                val historyKey = if (episode.key.startsWith("http")) {
-                    episode.key
-                } else {
-                    SourceConfig.BASE_URL + episode.key
+                lifecycleScope.launch {
+                    val next = findNextEpisode(data, episode)
+                    play(
+                        pageUrl = data.key,
+                        title = data.title,
+                        episode = episode,
+                        poster = episode.stillUrl ?: data.posterUrl,
+                        historyKey = absolute(episode.key),
+                        next = next
+                    )
                 }
-                play(
-                    pageUrl = data.key,
-                    title = data.title,
-                    episode = episode,
-                    poster = episode.stillUrl ?: data.posterUrl,
-                    historyKey = historyKey
-                )
             }
             episodesContainer.addView(row)
         }
     }
+
+    /** Siguiente episodio: el de después en la temporada o el primero de la siguiente. */
+    private suspend fun findNextEpisode(data: TitleDetails, episode: EpisodeItem): EpisodeItem? {
+        val itemId = data.episodeItemId ?: return null
+        val cached = episodesCache[episode.season]
+        if (cached != null) {
+            val index = cached.indexOfFirst { it.number == episode.number }
+            if (index >= 0) {
+                cached.getOrNull(index + 1)?.let { return it }
+            }
+        }
+        val nextSeason = data.seasons.firstOrNull { it.number > episode.season }?.number ?: return null
+        val seasonEpisodes = withContext(Dispatchers.IO) {
+            runCatching { CatalogApi.episodes(itemId, nextSeason) }.getOrDefault(emptyList())
+        }
+        episodesCache[nextSeason] = seasonEpisodes
+        return seasonEpisodes.firstOrNull()
+    }
+
+    private fun absolute(url: String): String =
+        if (url.startsWith("http")) url else SourceConfig.BASE_URL + url
 
     private fun play(
         pageUrl: String,
         title: String,
         episode: EpisodeItem?,
         poster: String?,
-        historyKey: String
+        historyKey: String,
+        next: EpisodeItem?
     ) {
         val intent = Intent(this, PlayerActivity::class.java)
             .putExtra(PlayerActivity.EXTRA_PAGE_URL, pageUrl)
@@ -338,6 +393,10 @@ class DetailActivity : AppCompatActivity() {
             .putExtra(PlayerActivity.EXTRA_SUBTITLE, episode?.label.orEmpty())
             .putExtra(PlayerActivity.EXTRA_POSTER, poster.orEmpty())
             .putExtra(PlayerActivity.EXTRA_PLAYER_URL, episode?.playerUrl.orEmpty())
+            .putExtra(PlayerActivity.EXTRA_NEXT_URL, next?.playerUrl.orEmpty())
+            .putExtra(PlayerActivity.EXTRA_NEXT_KEY, next?.let { absolute(it.key) }.orEmpty())
+            .putExtra(PlayerActivity.EXTRA_NEXT_LABEL, next?.label.orEmpty())
+            .putExtra(PlayerActivity.EXTRA_NEXT_POSTER, next?.stillUrl.orEmpty())
         startActivity(intent)
     }
 

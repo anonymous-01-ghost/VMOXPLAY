@@ -38,6 +38,7 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
@@ -45,8 +46,10 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.dash.DashMediaSource
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.appsmarttechnology.vmoxplay.data.CatalogApi
+import com.appsmarttechnology.vmoxplay.data.DownloadStore
 import com.appsmarttechnology.vmoxplay.data.HistoryEntry
 import com.appsmarttechnology.vmoxplay.data.HistoryStore
 import com.appsmarttechnology.vmoxplay.data.SourceConfig
@@ -56,6 +59,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.ByteArrayInputStream
 import java.util.concurrent.TimeUnit
 
@@ -80,7 +84,9 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var playerTools: View
     private lateinit var btnQuality: TextView
     private lateinit var btnSpeed: TextView
-    private lateinit var btnOrientation: TextView
+    private lateinit var btnSubs: TextView
+    private lateinit var btnFullscreen: TextView
+    private lateinit var btnDownload: TextView
     private lateinit var btnPip: TextView
     private lateinit var historyStore: HistoryStore
 
@@ -108,9 +114,27 @@ class PlayerActivity : AppCompatActivity() {
     private var pendingResumeMs: Long = 0L
     private var resumeDialog: AlertDialog? = null
     private var videoHeights: List<Int> = emptyList()
+    private var textTracks: List<TextTrack> = emptyList()
+    private var selectedSubtitle = SUBTITLES_OFF
     private var speed: Float = 1f
-    private var orientationMode = 0
+    private var isFullscreen = false
+    private var currentVideoUrl: String? = null
+    private var currentVideoHeaders: Map<String, String> = emptyMap()
     private var orientationBeforePip = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+
+    // Siguiente episodio (autoplay)
+    private var nextPlayerUrl: String? = null
+    private var nextKey: String? = null
+    private var nextLabel: String = ""
+    private var nextPoster: String = ""
+    private var nextCountdown = 0
+
+    @UnstableApi
+    private data class TextTrack(
+        val label: String,
+        val group: Tracks.Group,
+        val trackIndex: Int
+    )
 
     private val probeRunnable = object : Runnable {
         override fun run() {
@@ -149,6 +173,10 @@ class PlayerActivity : AppCompatActivity() {
         pageTitle = intent.getStringExtra(EXTRA_TITLE).orEmpty()
         subtitle = intent.getStringExtra(EXTRA_SUBTITLE).orEmpty()
         posterUrl = intent.getStringExtra(EXTRA_POSTER).orEmpty()
+        nextPlayerUrl = intent.getStringExtra(EXTRA_NEXT_URL)?.takeIf { it.isNotBlank() }
+        nextKey = intent.getStringExtra(EXTRA_NEXT_KEY)?.takeIf { it.isNotBlank() }
+        nextLabel = intent.getStringExtra(EXTRA_NEXT_LABEL).orEmpty()
+        nextPoster = intent.getStringExtra(EXTRA_NEXT_POSTER).orEmpty()
 
         setContentView(R.layout.activity_player)
         playerView = findViewById(R.id.playerView)
@@ -161,7 +189,9 @@ class PlayerActivity : AppCompatActivity() {
         playerTools = findViewById(R.id.playerTools)
         btnQuality = findViewById(R.id.btnQuality)
         btnSpeed = findViewById(R.id.btnSpeed)
-        btnOrientation = findViewById(R.id.btnOrientation)
+        btnSubs = findViewById(R.id.btnSubs)
+        btnFullscreen = findViewById(R.id.btnFullscreen)
+        btnDownload = findViewById(R.id.btnDownload)
         btnPip = findViewById(R.id.btnPip)
 
         historyStore = HistoryStore(this)
@@ -201,9 +231,12 @@ class PlayerActivity : AppCompatActivity() {
 
         btnQuality.setOnClickListener { showQualityMenu(it) }
         btnSpeed.setOnClickListener { showSpeedMenu(it) }
-        btnOrientation.setOnClickListener { cycleOrientation() }
+        btnSubs.setOnClickListener { showSubtitleMenu(it) }
+        btnFullscreen.setOnClickListener { toggleFullscreen() }
+        btnDownload.setOnClickListener { downloadCurrent() }
         btnPip.setOnClickListener { enterPip() }
         btnPip.isVisible = packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+        txtNotice.setOnClickListener { cancelNextEpisode() }
     }
 
     private fun showQualityMenu(anchor: View) {
@@ -259,19 +292,182 @@ class PlayerActivity : AppCompatActivity() {
     private fun speedLabel(value: Float): String =
         if (value == value.toInt().toFloat()) "${value.toInt()}x" else "${value}x"
 
-    private fun cycleOrientation() {
-        orientationMode = (orientationMode + 1) % 3
-        when (orientationMode) {
-            0 -> requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR
-            1 -> requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-            else -> requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+    // ---------------------------------------------------------------- Pantalla completa
+
+    private fun toggleFullscreen() {
+        isFullscreen = !isFullscreen
+        if (isFullscreen) {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            btnFullscreen.text = "⤡"
+            hideSystemBars()
+            showNotice("Pantalla completa horizontal")
+        } else {
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+            btnFullscreen.text = "⛶"
+            showNotice("Ajustado a la pantalla")
         }
-        btnOrientation.text = when (orientationMode) {
-            0 -> "Auto"
-            1 -> "Horiz."
-            else -> "Vert."
+    }
+
+    private fun hideSystemBars() {
+        WindowInsetsControllerCompat(window, window.decorView).apply {
+            hide(WindowInsetsCompat.Type.systemBars())
+            systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
-        showNotice("Orientación: ${btnOrientation.text}")
+    }
+
+    // ---------------------------------------------------------------- Subtítulos
+
+    private fun showSubtitleMenu(anchor: View) {
+        if (textTracks.isEmpty()) {
+            showNotice("Este vídeo no tiene subtítulos")
+            return
+        }
+        val popup = PopupMenu(this, anchor)
+        popup.menu.add(SUBTITLE_GROUP, SUBTITLES_OFF, 0, "Desactivados")
+        textTracks.forEachIndexed { index, track ->
+            popup.menu.add(SUBTITLE_GROUP, index + 1, index + 1, track.label)
+        }
+        popup.setOnMenuItemClickListener { item ->
+            val track = if (item.itemId == SUBTITLES_OFF) null else textTracks.getOrNull(item.itemId - 1)
+            applySubtitle(track)
+            true
+        }
+        popup.show()
+    }
+
+    private fun applySubtitle(track: TextTrack?) {
+        val builder = player.trackSelectionParameters.buildUpon()
+        builder.clearOverridesOfType(C.TRACK_TYPE_TEXT)
+        if (track == null) {
+            builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            selectedSubtitle = SUBTITLES_OFF
+            showNotice("Subtítulos desactivados")
+        } else {
+            builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            builder.addOverride(TrackSelectionOverride(track.group.mediaTrackGroup, track.trackIndex))
+            selectedSubtitle = textTracks.indexOf(track) + 1
+            showNotice("Subtítulos: ${track.label}")
+        }
+        player.trackSelectionParameters = builder.build()
+    }
+
+    private fun updateTextTracks(tracks: Tracks) {
+        val list = ArrayList<TextTrack>()
+        tracks.groups.forEach { group ->
+            if (group.type != C.TRACK_TYPE_TEXT) return@forEach
+            for (index in 0 until group.length) {
+                val format = group.getTrackFormat(index)
+                val label = format.label?.takeIf { it.isNotBlank() }
+                    ?: format.language?.takeIf { it.isNotBlank() }
+                    ?: "Subtítulo ${list.size + 1}"
+                list += TextTrack(label, group, index)
+            }
+        }
+        textTracks = list
+    }
+
+    // ---------------------------------------------------------------- Siguiente episodio
+
+    private val nextRunnable = object : Runnable {
+        override fun run() {
+            if (nextCountdown <= 0) {
+                startNextEpisode()
+                return
+            }
+            showNotice("Siguiente: $nextLabel en ${nextCountdown}s · toca para cancelar")
+            nextCountdown -= 1
+            handler.postDelayed(this, 1_000)
+        }
+    }
+
+    private fun maybeAutoplayNext() {
+        if (nextPlayerUrl == null || nextCountdown > 0) return
+        nextCountdown = 5
+        handler.post(nextRunnable)
+    }
+
+    private fun cancelNextEpisode() {
+        if (nextCountdown <= 0) return
+        nextCountdown = 0
+        handler.removeCallbacks(nextRunnable)
+        showNotice("Reproducción automática cancelada")
+    }
+
+    private fun startNextEpisode() {
+        val url = nextPlayerUrl ?: return
+        nextCountdown = 0
+        saveProgress()
+        val intent = Intent(this, PlayerActivity::class.java)
+            .putExtra(EXTRA_PAGE_URL, pageUrl)
+            .putExtra(EXTRA_PLAYER_URL, url)
+            .putExtra(EXTRA_HISTORY_KEY, nextKey ?: url)
+            .putExtra(EXTRA_TITLE, pageTitle)
+            .putExtra(EXTRA_SUBTITLE, nextLabel)
+            .putExtra(EXTRA_POSTER, nextPoster)
+        startActivity(intent)
+        finish()
+    }
+
+    private fun downloadCurrent() {
+        val url = currentVideoUrl
+        if (url.isNullOrBlank()) {
+            showNotice("El vídeo todavía se está preparando")
+            return
+        }
+        showNotice("Preparando descarga…")
+        lifecycleScope.launch {
+            // Se descarga solo la variante de menor peso para que quepa y tarde menos.
+            val offlineUrl = withContext(Dispatchers.IO) {
+                runCatching { resolveOfflineVariant(url, currentVideoHeaders) }.getOrDefault(url)
+            }
+            val id = DownloadStore.start(
+                context = this@PlayerActivity,
+                url = offlineUrl,
+                title = pageTitle.ifBlank { "Sin título" },
+                subtitle = subtitle,
+                poster = posterUrl,
+                pageUrl = pageUrl,
+                historyKey = historyKey,
+                headers = currentVideoHeaders
+            )
+            if (id != null) {
+                showNotice("Descargando para ver sin conexión")
+                Toast.makeText(this@PlayerActivity, "Añadido a Descargas", Toast.LENGTH_SHORT).show()
+            } else {
+                showNotice("No se pudo iniciar la descarga")
+            }
+        }
+    }
+
+    /** Del `master.m3u8` elige la variante de menor bitrate y devuelve su playlist. */
+    private fun resolveOfflineVariant(masterUrl: String, headers: Map<String, String>): String {
+        if (!masterUrl.contains(".m3u8", ignoreCase = true)) return masterUrl
+        val request = Request.Builder().url(masterUrl).apply {
+            headers.forEach { (key, value) -> header(key, value) }
+        }.build()
+        val text = httpClient.newCall(request).execute().use { it.body?.string().orEmpty() }
+        if (!text.contains("#EXT-X-STREAM-INF")) return masterUrl
+
+        var chosen: String? = null
+        var chosenBandwidth = Int.MAX_VALUE
+        val lines = text.lines()
+        for (index in lines.indices) {
+            val line = lines[index].trim()
+            if (!line.startsWith("#EXT-X-STREAM-INF")) continue
+            val bandwidth = Regex("""BANDWIDTH=(\d+)""")
+                .find(line)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: Int.MAX_VALUE
+            val uri = lines.getOrNull(index + 1)?.trim()
+                ?.takeIf { it.isNotEmpty() && !it.startsWith("#") } ?: continue
+            if (bandwidth < chosenBandwidth) {
+                chosenBandwidth = bandwidth
+                chosen = uri
+            }
+        }
+        val variant = chosen ?: return masterUrl
+        return masterUrl.toHttpUrlOrNull()?.resolve(variant)?.toString() ?: masterUrl
     }
 
     private fun enterPip() {
@@ -299,7 +495,6 @@ class PlayerActivity : AppCompatActivity() {
         }
         if (requestedOrientation != ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) {
             orientationBeforePip = requestedOrientation
-            orientationMode = 0
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             handler.postDelayed({
                 Log.d(TAG, "PiP solicitado (tras soltar orientación)")
@@ -333,10 +528,12 @@ class PlayerActivity : AppCompatActivity() {
             playerTools.visibility = View.GONE
         } else if (videoFound) {
             playerTools.visibility = View.VISIBLE
-            if (orientationBeforePip != ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) {
-                requestedOrientation = orientationBeforePip
-                orientationBeforePip = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            requestedOrientation = if (isFullscreen) {
+                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            } else {
+                ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             }
+            orientationBeforePip = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
 
@@ -401,6 +598,11 @@ class PlayerActivity : AppCompatActivity() {
 
                 override fun onTracksChanged(tracks: Tracks) {
                     updateVideoHeights(tracks)
+                    updateTextTracks(tracks)
+                }
+
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    if (playbackState == Player.STATE_ENDED) maybeAutoplayNext()
                 }
             })
         }
@@ -433,12 +635,17 @@ class PlayerActivity : AppCompatActivity() {
             if (!cookie.isNullOrBlank()) put("Cookie", cookie)
         }
 
-        val dataSourceFactory = DefaultHttpDataSource.Factory()
+        val upstreamFactory = DefaultHttpDataSource.Factory()
             .setUserAgent(SourceConfig.USER_AGENT)
             .setDefaultRequestProperties(headers)
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15_000)
             .setReadTimeoutMs(20_000)
+
+        // La caché permite reproducir sin conexión lo que ya se ha descargado.
+        val dataSourceFactory = DownloadStore.playbackDataSourceFactory(this, upstreamFactory)
+        currentVideoUrl = videoUrl
+        currentVideoHeaders = headers
 
         val mediaItem = MediaItem.fromUri(videoUrl)
         val source = when {
@@ -578,6 +785,8 @@ class PlayerActivity : AppCompatActivity() {
         iframeHops = 0
         probeAttempts = 0
         resumeOnStart = false
+        nextCountdown = 0
+        handler.removeCallbacks(nextRunnable)
         player.stop()
         player.clearMediaItems()
 
@@ -588,6 +797,16 @@ class PlayerActivity : AppCompatActivity() {
 
         handler.removeCallbacks(probeRunnable)
         handler.removeCallbacks(timeoutRunnable)
+
+        // Si ya tenemos la URL directa del vídeo (descarga offline o enlace resuelto),
+        // no hace falta cargar nada en el WebView.
+        val directUrl = providedPlayerUrl
+        if (!reload && directUrl != null && isVideoUrl(directUrl)) {
+            videoFound = true
+            loadingPanel.visibility = View.GONE
+            playNative(directUrl)
+            return
+        }
 
         if (reload) {
             loadPage(lastLoadedUrl ?: pageUrl)
@@ -776,7 +995,14 @@ class PlayerActivity : AppCompatActivity() {
         const val EXTRA_TITLE = "com.appsmarttechnology.vmoxplay.TITLE"
         const val EXTRA_SUBTITLE = "com.appsmarttechnology.vmoxplay.SUBTITLE"
         const val EXTRA_POSTER = "com.appsmarttechnology.vmoxplay.POSTER"
+        const val EXTRA_NEXT_URL = "com.appsmarttechnology.vmoxplay.NEXT_URL"
+        const val EXTRA_NEXT_KEY = "com.appsmarttechnology.vmoxplay.NEXT_KEY"
+        const val EXTRA_NEXT_LABEL = "com.appsmarttechnology.vmoxplay.NEXT_LABEL"
+        const val EXTRA_NEXT_POSTER = "com.appsmarttechnology.vmoxplay.NEXT_POSTER"
         const val KEY_SPEED = "playback_speed"
+
+        private const val SUBTITLE_GROUP = 2
+        private const val SUBTITLES_OFF = 0
 
         private const val TAG = "VMOXPlayer"
 

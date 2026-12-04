@@ -33,6 +33,19 @@ object CatalogApi {
         return parseItems(items)
     }
 
+    /** Página del catálogo por tipo: `movie` o `serie`. Devuelve también la página siguiente. */
+    fun list(kind: String, page: Int, order: String = "views_total"): CatalogPage {
+        val body = getJson("$API_BASE/listing?kind=$kind&order=$order&page=$page")
+            ?: return CatalogPage(emptyList(), null)
+        val items = body.optJSONArray("items") ?: return CatalogPage(emptyList(), null)
+        val pagination = body.optJSONObject("pagination")
+        val hasNext = pagination?.optBoolean("has_next", false) ?: false
+        return CatalogPage(
+            items = parseItems(items),
+            nextPage = if (hasNext) page + 1 else null
+        )
+    }
+
     /** Devuelve la URL del reproductor incrustado (o null si la ficha no la expone). */
     fun playbackUrl(pageUrl: String): String? {
         if (pageUrl.contains("/e/movie/") || pageUrl.contains("/e/serie/")) return pageUrl
