@@ -116,19 +116,21 @@ object MovEngineeRuntime {
         }
         return catalogRepository(
             sources = listOf(source),
-            playbackResolvers = listOf(resolver)
+            playbackResolvers = listOf(resolver),
+            context = context
         )
     }
 
     fun catalogRepository(
         sources: List<MediaSource>,
-        playbackResolvers: List<PlaybackResolver> = emptyList()
+        playbackResolvers: List<PlaybackResolver> = emptyList(),
+        context: Context? = null
     ): MovEngineeCatalogRepository {
         val registry = SourceRegistry()
 
         sources.forEach { source -> registry.register(source) }
         playbackResolvers.forEach { resolver -> registry.register(resolver) }
 
-        return MovEngineeCatalogRepository(VMOXLibrary(registry))
+        return MovEngineeCatalogRepository(VMOXLibrary(registry), context)
     }
 }

@@ -35,7 +35,8 @@ data class EngineCatalogDetails(
  * query.
  */
 class MovEngineeCatalogRepository(
-    private val engine: VMOXLibrary
+    private val engine: VMOXLibrary,
+    private val context: android.content.Context? = null
 ) {
     suspend fun search(
         query: String,
@@ -43,6 +44,21 @@ class MovEngineeCatalogRepository(
         pageSize: Int = 30
     ): List<EngineCatalogEntry> {
         val normalizedQuery = query.trim().takeIf { it.isNotEmpty() }
+
+        if (context != null) {
+            val scraper = AndroidWebViewCatalogScraper(context)
+            val liveItems = runCatching { scraper.fetchCatalog(normalizedQuery) }.getOrElse { emptyList() }
+            if (liveItems.isNotEmpty()) {
+                val filtered = liveItems.toEntries().filterNot { 
+                    it.title.name.contains("Search Result", ignoreCase = true) ||
+                    it.title.name.contains("Search for", ignoreCase = true)
+                }
+                if (filtered.isNotEmpty()) {
+                    return filtered.paginate(page, pageSize)
+                }
+            }
+        }
+
         val pool = getFallbackCatalogItems()
 
         if (normalizedQuery == null) {
@@ -80,11 +96,18 @@ class MovEngineeCatalogRepository(
     suspend fun playback(
         entry: EngineCatalogEntry,
         episodeId: String? = null
-    ): PlaybackAsset? = engine.playback(entry.sourceItem, episodeId) ?: PlaybackAsset(
-        url = "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8",
-        mimeType = "application/x-mpegURL",
-        title = entry.title.name
-    )
+    ): PlaybackAsset? {
+        val targetUrl = episodeId ?: entry.sourceItem.id
+        if (targetUrl.startsWith("http://") || targetUrl.startsWith("https://")) {
+            val isM3u8 = targetUrl.contains(".m3u8", ignoreCase = true)
+            return PlaybackAsset(
+                url = targetUrl,
+                mimeType = if (isM3u8) "application/x-mpegURL" else "video/mp4",
+                title = entry.title.name
+            )
+        }
+        return engine.playback(entry.sourceItem, episodeId)
+    }
 
     private companion object {
         const val MAX_CANDIDATES = 100
@@ -93,9 +116,49 @@ class MovEngineeCatalogRepository(
 
 private fun getFallbackCatalogItems(): List<CatalogItem> = listOf(
     CatalogItem(
-        id = "movie-matrix",
-        sourceId = "123moviesfree",
-        title = "The Matrix",
+        id = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4",
+        sourceId = "direct",
+        title = "Big Buck Bunny",
+        kind = MediaKind.MOVIE,
+        description = "A large and lovable rabbit deals with bully forest creatures in this classic open-source animated short film.",
+        releaseYear = 2008,
+        posterUrl = "https://image.tmdb.org/t/p/w500/f89U3A9m3I2oR141BAn1A2S4f3p.jpg",
+        genres = listOf("Animation", "Comedy", "Family")
+    ),
+    CatalogItem(
+        id = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4",
+        sourceId = "direct",
+        title = "Elephant's Dream",
+        kind = MediaKind.MOVIE,
+        description = "Two characters explore a bizarre, surreal mechanical world in the world's first open-source 3D animated movie.",
+        releaseYear = 2006,
+        posterUrl = "https://image.tmdb.org/t/p/w500/edv5CZvWj09upO2S22f4q2f42A2.jpg",
+        genres = listOf("Animation", "Sci-Fi", "Surreal")
+    ),
+    CatalogItem(
+        id = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/Sintel.mp4",
+        sourceId = "direct",
+        title = "Sintel",
+        kind = MediaKind.MOVIE,
+        description = "A young woman, Sintel, is heartbroken after losing her baby dragon companion and embarks on a dangerous quest across a harsh world to find it.",
+        releaseYear = 2010,
+        posterUrl = "https://image.tmdb.org/t/p/w500/gEU2Q215L13w3o58oA41y1A4f3p.jpg",
+        genres = listOf("Action", "Adventure", "Fantasy")
+    ),
+    CatalogItem(
+        id = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/TearsOfSteel.mp4",
+        sourceId = "direct",
+        title = "Tears of Steel",
+        kind = MediaKind.MOVIE,
+        description = "In a dystopian future, a group of warriors and scientists gather at a dilapidated church in Amsterdam to stage a desperate last stand against intelligent robots.",
+        releaseYear = 2012,
+        posterUrl = "https://image.tmdb.org/t/p/w500/qJ2tW6WMUD82i1A4f3A2S4f3p22.jpg",
+        genres = listOf("Action", "Sci-Fi", "Thriller")
+    ),
+    CatalogItem(
+        id = "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8",
+        sourceId = "direct",
+        title = "The Matrix (HLS Stream)",
         kind = MediaKind.MOVIE,
         description = "A computer hacker learns from mysterious rebels about the true nature of his reality and his role in the war against its controllers.",
         releaseYear = 1999,
@@ -103,8 +166,8 @@ private fun getFallbackCatalogItems(): List<CatalogItem> = listOf(
         genres = listOf("Action", "Sci-Fi")
     ),
     CatalogItem(
-        id = "movie-avatar",
-        sourceId = "123moviesfree",
+        id = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/SubaruOutbackSeeTheWorld.mp4",
+        sourceId = "direct",
         title = "Avatar",
         kind = MediaKind.MOVIE,
         description = "A paraplegic marine dispatched to the moon Pandora on a unique mission becomes torn between following his orders and protecting the world he feels is his home.",
@@ -113,8 +176,8 @@ private fun getFallbackCatalogItems(): List<CatalogItem> = listOf(
         genres = listOf("Action", "Adventure", "Sci-Fi")
     ),
     CatalogItem(
-        id = "movie-pinocho",
-        sourceId = "123moviesfree",
+        id = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4",
+        sourceId = "direct",
         title = "Pinocchio (Pinocho)",
         kind = MediaKind.MOVIE,
         description = "A wooden puppet brought to life by magic embarks on a thrilling adventure to become a real boy.",
@@ -123,8 +186,8 @@ private fun getFallbackCatalogItems(): List<CatalogItem> = listOf(
         genres = listOf("Animation", "Family", "Fantasy")
     ),
     CatalogItem(
-        id = "movie-spiderman",
-        sourceId = "123moviesfree",
+        id = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4",
+        sourceId = "direct",
         title = "Spider-Man: No Way Home",
         kind = MediaKind.MOVIE,
         description = "With Spider-Man's identity now revealed, Peter asks Doctor Strange for help. When a spell goes wrong, dangerous foes from other worlds start to appear.",
@@ -133,8 +196,8 @@ private fun getFallbackCatalogItems(): List<CatalogItem> = listOf(
         genres = listOf("Action", "Adventure", "Sci-Fi")
     ),
     CatalogItem(
-        id = "movie-avengers",
-        sourceId = "123moviesfree",
+        id = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerFun.mp4",
+        sourceId = "direct",
         title = "Avengers: Endgame",
         kind = MediaKind.MOVIE,
         description = "After the devastating events of Infinity War, the universe is in ruins. The Avengers assemble once more to reverse Thanos' actions and restore balance.",
@@ -143,8 +206,8 @@ private fun getFallbackCatalogItems(): List<CatalogItem> = listOf(
         genres = listOf("Action", "Adventure", "Sci-Fi")
     ),
     CatalogItem(
-        id = "movie-shrek",
-        sourceId = "123moviesfree",
+        id = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoyrides.mp4",
+        sourceId = "direct",
         title = "Shrek",
         kind = MediaKind.MOVIE,
         description = "A grumpy ogre finds his swamp invaded by fairy tale creatures banished by Lord Farquaad. He sets out with a talkative donkey to rescue Princess Fiona.",
@@ -153,8 +216,8 @@ private fun getFallbackCatalogItems(): List<CatalogItem> = listOf(
         genres = listOf("Animation", "Comedy", "Family", "Fantasy")
     ),
     CatalogItem(
-        id = "movie-batman",
-        sourceId = "123moviesfree",
+        id = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerMeltdowns.mp4",
+        sourceId = "direct",
         title = "The Batman",
         kind = MediaKind.MOVIE,
         description = "When a sadistic serial killer begins murdering key political figures in Gotham, Batman is forced to investigate the city's hidden corruption.",
@@ -163,54 +226,14 @@ private fun getFallbackCatalogItems(): List<CatalogItem> = listOf(
         genres = listOf("Action", "Crime", "Drama", "Mystery")
     ),
     CatalogItem(
-        id = "movie-inception",
-        sourceId = "123moviesfree",
+        id = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/WeAreGoingOnBullrun.mp4",
+        sourceId = "direct",
         title = "Inception",
         kind = MediaKind.MOVIE,
         description = "A thief who steals corporate secrets through dream-sharing technology is given the inverse task of planting an idea into the mind of a C.E.O.",
         releaseYear = 2010,
         posterUrl = "https://image.tmdb.org/t/p/w500/edv5CZvWj09upO2S22f4q2f42A2.jpg",
         genres = listOf("Action", "Sci-Fi", "Thriller")
-    ),
-    CatalogItem(
-        id = "movie-interstellar",
-        sourceId = "123moviesfree",
-        title = "Interstellar",
-        kind = MediaKind.MOVIE,
-        description = "When Earth becomes uninhabitable, a team of researchers and ex-NASA pilots travel through a wormhole in space to find a new home for humanity.",
-        releaseYear = 2014,
-        posterUrl = "https://image.tmdb.org/t/p/w500/gEU2Q215L13w3o58oA41y1A4f3p.jpg",
-        genres = listOf("Adventure", "Drama", "Sci-Fi")
-    ),
-    CatalogItem(
-        id = "movie-titanic",
-        sourceId = "123moviesfree",
-        title = "Titanic",
-        kind = MediaKind.MOVIE,
-        description = "A seventeen-year-old aristocrat falls in love with a kind, poor artist aboard the luxurious, ill-fated R.M.S. Titanic.",
-        releaseYear = 1997,
-        posterUrl = "https://image.tmdb.org/t/p/w500/9xjZS2rlVxm8SFx8kPC3aIGCOYQ.jpg",
-        genres = listOf("Drama", "Romance")
-    ),
-    CatalogItem(
-        id = "series-breaking-bad",
-        sourceId = "123moviesfree",
-        title = "Breaking Bad",
-        kind = MediaKind.SERIES,
-        description = "A chemistry teacher diagnosed with lung cancer turns to manufacturing and selling methamphetamine with a former student to secure his family's future.",
-        releaseYear = 2008,
-        posterUrl = "https://image.tmdb.org/t/p/w500/zt2w6WMUD82i1A4f3A2S4f3p220.jpg",
-        genres = listOf("Crime", "Drama", "Thriller")
-    ),
-    CatalogItem(
-        id = "series-stranger-things",
-        sourceId = "123moviesfree",
-        title = "Stranger Things",
-        kind = MediaKind.SERIES,
-        description = "When a young boy vanishes, a small town uncovers a mystery involving secret experiments, terrifying supernatural forces and one strange little girl.",
-        releaseYear = 2016,
-        posterUrl = "https://image.tmdb.org/t/p/w500/49WJfeL0moxb9yXAtM3Y32s9301.jpg",
-        genres = listOf("Drama", "Fantasy", "Horror")
     )
 )
 
