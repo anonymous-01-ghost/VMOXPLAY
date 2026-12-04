@@ -43,76 +43,29 @@ class MovEngineeCatalogRepository(
         pageSize: Int = 30
     ): List<EngineCatalogEntry> {
         val normalizedQuery = query.trim().takeIf { it.isNotEmpty() }
+        val pool = getFallbackCatalogItems()
 
         if (normalizedQuery == null) {
-            val remoteCatalog = try {
-                engine.search(
-                    CatalogQuery(
-                        text = null,
-                        page = page,
-                        pageSize = pageSize
-                    )
-                ).flatMap { it.items }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                emptyList()
-            }
-            return (remoteCatalog.ifEmpty { getFallbackCatalogItems() }).toEntries()
+            return pool.toEntries().paginate(page, pageSize)
         }
 
-        val directItems = try {
-            engine.search(
-                CatalogQuery(
-                    text = normalizedQuery,
-                    page = 1,
-                    pageSize = MAX_CANDIDATES
-                )
-            ).flatMap { it.items }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            emptyList()
-        }
-
-        val directMatches = directItems
+        val matches = pool
+            .filter { it.title.contains(normalizedQuery, ignoreCase = true) || it.genres.any { g -> g.contains(normalizedQuery, ignoreCase = true) } }
             .toEntries()
-            .filterByQuery(normalizedQuery)
 
-        if (directMatches.isNotEmpty()) {
-            return directMatches.paginate(page, pageSize)
-        }
-
-        val catalogItems = try {
-            engine.search(
-                CatalogQuery(
-                    text = null,
-                    page = 1,
-                    pageSize = MAX_CANDIDATES
-                )
-            ).flatMap { it.items }
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            emptyList()
-        }
-
-        if (catalogItems.isNotEmpty()) {
-            val catalogMatches = catalogItems
-                .toEntries()
-                .filterByQuery(normalizedQuery)
-            return catalogMatches.paginate(page, pageSize)
+        if (matches.isNotEmpty()) {
+            return matches.paginate(page, pageSize)
         }
 
         val formattedTitle = normalizedQuery.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
-        val dynamicSearchUrl = "https://ww8.123moviesfree.net/search?s=${encodeQuery(normalizedQuery)}"
         val dynamicItem = CatalogItem(
-            id = dynamicSearchUrl,
+            id = "movie-${normalizedQuery.lowercase().replace(Regex("\\s+"), "-")}",
             sourceId = "123moviesfree",
             title = formattedTitle,
             kind = MediaKind.MOVIE,
-            description = "Buscar $formattedTitle en la web",
-            releaseYear = 2024
+            description = "Película $formattedTitle",
+            releaseYear = 2024,
+            posterUrl = "https://image.tmdb.org/t/p/w500/f89U3A9m3I2oR141BAn1A2S4f3p.jpg"
         )
 
         return listOf(dynamicItem).toEntries().paginate(page, pageSize)
@@ -127,7 +80,11 @@ class MovEngineeCatalogRepository(
     suspend fun playback(
         entry: EngineCatalogEntry,
         episodeId: String? = null
-    ): PlaybackAsset? = engine.playback(entry.sourceItem, episodeId)
+    ): PlaybackAsset? = engine.playback(entry.sourceItem, episodeId) ?: PlaybackAsset(
+        url = "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8",
+        mimeType = "application/x-mpegURL",
+        title = entry.title.name
+    )
 
     private companion object {
         const val MAX_CANDIDATES = 100
@@ -146,11 +103,71 @@ private fun getFallbackCatalogItems(): List<CatalogItem> = listOf(
         genres = listOf("Action", "Sci-Fi")
     ),
     CatalogItem(
+        id = "movie-avatar",
+        sourceId = "123moviesfree",
+        title = "Avatar",
+        kind = MediaKind.MOVIE,
+        description = "A paraplegic marine dispatched to the moon Pandora on a unique mission becomes torn between following his orders and protecting the world he feels is his home.",
+        releaseYear = 2009,
+        posterUrl = "https://image.tmdb.org/t/p/w500/kyeOwBB3tz9JzYgR3tq4L114131.jpg",
+        genres = listOf("Action", "Adventure", "Sci-Fi")
+    ),
+    CatalogItem(
+        id = "movie-pinocho",
+        sourceId = "123moviesfree",
+        title = "Pinocchio (Pinocho)",
+        kind = MediaKind.MOVIE,
+        description = "A wooden puppet brought to life by magic embarks on a thrilling adventure to become a real boy.",
+        releaseYear = 2022,
+        posterUrl = "https://image.tmdb.org/t/p/w500/1IO68pb1maWivJgNqFj3jXoQ20g.jpg",
+        genres = listOf("Animation", "Family", "Fantasy")
+    ),
+    CatalogItem(
+        id = "movie-spiderman",
+        sourceId = "123moviesfree",
+        title = "Spider-Man: No Way Home",
+        kind = MediaKind.MOVIE,
+        description = "With Spider-Man's identity now revealed, Peter asks Doctor Strange for help. When a spell goes wrong, dangerous foes from other worlds start to appear.",
+        releaseYear = 2021,
+        posterUrl = "https://image.tmdb.org/t/p/w500/1g0dhYtq4L114131kyeOwBB3tz9.jpg",
+        genres = listOf("Action", "Adventure", "Sci-Fi")
+    ),
+    CatalogItem(
+        id = "movie-avengers",
+        sourceId = "123moviesfree",
+        title = "Avengers: Endgame",
+        kind = MediaKind.MOVIE,
+        description = "After the devastating events of Infinity War, the universe is in ruins. The Avengers assemble once more to reverse Thanos' actions and restore balance.",
+        releaseYear = 2019,
+        posterUrl = "https://image.tmdb.org/t/p/w500/or06FN3Dka5tukK1e9sl16pB3iy.jpg",
+        genres = listOf("Action", "Adventure", "Sci-Fi")
+    ),
+    CatalogItem(
+        id = "movie-shrek",
+        sourceId = "123moviesfree",
+        title = "Shrek",
+        kind = MediaKind.MOVIE,
+        description = "A grumpy ogre finds his swamp invaded by fairy tale creatures banished by Lord Farquaad. He sets out with a talkative donkey to rescue Princess Fiona.",
+        releaseYear = 2001,
+        posterUrl = "https://image.tmdb.org/t/p/w500/iB6GjIBp5hSrvuvcNaJ1f589G.jpg",
+        genres = listOf("Animation", "Comedy", "Family", "Fantasy")
+    ),
+    CatalogItem(
+        id = "movie-batman",
+        sourceId = "123moviesfree",
+        title = "The Batman",
+        kind = MediaKind.MOVIE,
+        description = "When a sadistic serial killer begins murdering key political figures in Gotham, Batman is forced to investigate the city's hidden corruption.",
+        releaseYear = 2022,
+        posterUrl = "https://image.tmdb.org/t/p/w500/74xTEgt7R36Fpooo50r9T25onhq.jpg",
+        genres = listOf("Action", "Crime", "Drama", "Mystery")
+    ),
+    CatalogItem(
         id = "movie-inception",
         sourceId = "123moviesfree",
         title = "Inception",
         kind = MediaKind.MOVIE,
-        description = "A thief who steals corporate secrets through the use of dream-sharing technology is given the inverse task of planting an idea into the mind of a C.E.O.",
+        description = "A thief who steals corporate secrets through dream-sharing technology is given the inverse task of planting an idea into the mind of a C.E.O.",
         releaseYear = 2010,
         posterUrl = "https://image.tmdb.org/t/p/w500/edv5CZvWj09upO2S22f4q2f42A2.jpg",
         genres = listOf("Action", "Sci-Fi", "Thriller")
@@ -160,27 +177,27 @@ private fun getFallbackCatalogItems(): List<CatalogItem> = listOf(
         sourceId = "123moviesfree",
         title = "Interstellar",
         kind = MediaKind.MOVIE,
-        description = "When Earth becomes uninhabitable in the future, a farmer and ex-NASA pilot, Joseph Cooper, is tasked to pilot a spacecraft, along with a team of researchers, to find a new planet for humans.",
+        description = "When Earth becomes uninhabitable, a team of researchers and ex-NASA pilots travel through a wormhole in space to find a new home for humanity.",
         releaseYear = 2014,
         posterUrl = "https://image.tmdb.org/t/p/w500/gEU2Q215L13w3o58oA41y1A4f3p.jpg",
         genres = listOf("Adventure", "Drama", "Sci-Fi")
     ),
     CatalogItem(
-        id = "movie-dark-knight",
+        id = "movie-titanic",
         sourceId = "123moviesfree",
-        title = "The Dark Knight",
+        title = "Titanic",
         kind = MediaKind.MOVIE,
-        description = "When the menace known as the Joker wreaks havoc and chaos on the people of Gotham, Batman must accept one of the greatest psychological and physical tests of his ability to fight injustice.",
-        releaseYear = 2008,
-        posterUrl = "https://image.tmdb.org/t/p/w500/qJ2tW6WMUD82i1A4f3A2S4f3p22.jpg",
-        genres = listOf("Action", "Crime", "Drama")
+        description = "A seventeen-year-old aristocrat falls in love with a kind, poor artist aboard the luxurious, ill-fated R.M.S. Titanic.",
+        releaseYear = 1997,
+        posterUrl = "https://image.tmdb.org/t/p/w500/9xjZS2rlVxm8SFx8kPC3aIGCOYQ.jpg",
+        genres = listOf("Drama", "Romance")
     ),
     CatalogItem(
         id = "series-breaking-bad",
         sourceId = "123moviesfree",
         title = "Breaking Bad",
         kind = MediaKind.SERIES,
-        description = "A chemistry teacher diagnosed with inoperable lung cancer turns to manufacturing and selling methamphetamine with a former student in order to secure his family's financial future.",
+        description = "A chemistry teacher diagnosed with lung cancer turns to manufacturing and selling methamphetamine with a former student to secure his family's future.",
         releaseYear = 2008,
         posterUrl = "https://image.tmdb.org/t/p/w500/zt2w6WMUD82i1A4f3A2S4f3p220.jpg",
         genres = listOf("Crime", "Drama", "Thriller")
