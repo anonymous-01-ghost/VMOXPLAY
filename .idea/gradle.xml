@@ -3,10 +3,24 @@
   <component name="GradleSettings">
     <option name="linkedExternalProjectsSettings">
       <GradleProjectSettings>
+        <compositeConfiguration>
+          <compositeBuild compositeDefinitionSource="SCRIPT">
+            <builds>
+              <build path="$PROJECT_DIR$/../MOV-ENGINEE" name="MOV-ENGINEE">
+                <projects>
+                  <project path="$PROJECT_DIR$/../MOV-ENGINEE" />
+                  <project path="$PROJECT_DIR$/../MOV-ENGINEE/library" />
+                </projects>
+              </build>
+            </builds>
+          </compositeBuild>
+        </compositeConfiguration>
         <option name="testRunner" value="CHOOSE_PER_TEST" />
         <option name="externalProjectPath" value="$PROJECT_DIR$" />
         <option name="modules">
           <set>
+            <option value="$PROJECT_DIR$/../MOV-ENGINEE" />
+            <option value="$PROJECT_DIR$/../MOV-ENGINEE/library" />
             <option value="$PROJECT_DIR$" />
             <option value="$PROJECT_DIR$/app" />
           </set>

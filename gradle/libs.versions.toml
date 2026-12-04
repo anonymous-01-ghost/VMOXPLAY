@@ -4,7 +4,7 @@ coreKtx = "1.19.1"
 junit = "4.13.2"
 junitVersion = "1.3.0"
 espressoCore = "3.7.0"
-libraryAndroid = "e6116b69764c84d7de3811c4a613ad05ad460360"
+libraryAndroid = "0.1.0-SNAPSHOT"
 lifecycleRuntimeKtx = "2.11.1"
 activityCompose = "1.13.0"
 kotlin = "2.4.21"
@@ -30,7 +30,7 @@ androidx-media3-exoplayer = { group = "androidx.media3", name = "media3-exoplaye
 androidx-media3-exoplayer-hls = { group = "androidx.media3", name = "media3-exoplayer-hls", version.ref = "media3" }
 androidx-media3-ui = { group = "androidx.media3", name = "media3-ui", version.ref = "media3" }
 androidx-lifecycle-runtime-compose = { group = "androidx.lifecycle", name = "lifecycle-runtime-compose", version.ref = "lifecycleRuntimeKtx" }
-library-android = { module = "com.github.anonymous-01-ghost.MOV-ENGINEE:library-android", version.ref = "libraryAndroid" }
+library-android = { module = "com.vmox.enginee:library-android", version.ref = "libraryAndroid" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
