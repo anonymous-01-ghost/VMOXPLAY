@@ -1,3 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">VMOX PLAY</string>
+    <string name="search_hint">Escribe una película o pega una URL…</string>
+    <string name="search_action">Buscar</string>
+    <string name="loading_video">Buscando el vídeo…</string>
 </resources>

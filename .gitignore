@@ -8,6 +8,13 @@
 /.idea/navEditor.xml
 /.idea/assetWizardSettings.xml
 .DS_Store
+/.gradle-home
+/build-log.txt
+/build-err.txt
+/emu-log.txt
+/shot*.png
+/dbg*.png
+/player*.png
 /build
 /captures
 .externalNativeBuild
