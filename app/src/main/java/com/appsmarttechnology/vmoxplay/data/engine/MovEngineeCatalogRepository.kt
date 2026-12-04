@@ -45,46 +45,77 @@ class MovEngineeCatalogRepository(
     ): List<EngineCatalogEntry> {
         val normalizedQuery = query.trim().takeIf { it.isNotEmpty() }
 
-        if (context != null) {
-            val scraper = AndroidWebViewCatalogScraper(context)
-            val liveItems = runCatching { scraper.fetchCatalog(normalizedQuery) }.getOrElse { emptyList() }
-            if (liveItems.isNotEmpty()) {
-                val filtered = liveItems.toEntries().filterNot { 
-                    it.title.name.contains("Search Result", ignoreCase = true) ||
-                    it.title.name.contains("Search for", ignoreCase = true)
-                }
-                if (filtered.isNotEmpty()) {
-                    return filtered.paginate(page, pageSize)
-                }
-            }
+        val remoteItems = try {
+            engine.search(
+                CatalogQuery(
+                    text = normalizedQuery,
+                    page = 1,
+                    pageSize = MAX_CANDIDATES
+                )
+            ).flatMap { it.items }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            emptyList()
         }
 
-        val pool = getFallbackCatalogItems()
+        val pool = remoteItems.ifEmpty {
+            if (normalizedQuery != null) {
+                try {
+                    engine.search(
+                        CatalogQuery(
+                            text = null,
+                            page = 1,
+                            pageSize = MAX_CANDIDATES
+                        )
+                    ).flatMap { it.items }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    emptyList()
+                }.ifEmpty { getFallbackCatalogItems() }
+            } else {
+                getFallbackCatalogItems()
+            }
+        }
 
         if (normalizedQuery == null) {
             return pool.toEntries().paginate(page, pageSize)
         }
 
-        val matches = pool
-            .filter { it.title.contains(normalizedQuery, ignoreCase = true) || it.genres.any { g -> g.contains(normalizedQuery, ignoreCase = true) } }
-            .toEntries()
+        val queryWords = normalizedQuery.lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
 
-        if (matches.isNotEmpty()) {
-            return matches.paginate(page, pageSize)
+        val scoredMatches = pool.map { item ->
+            var score = 0
+            val titleLower = item.title.lowercase()
+            val descLower = item.description?.lowercase() ?: ""
+            val genresLower = item.genres.map { it.lowercase() }
+
+            if (titleLower.contains(normalizedQuery.lowercase())) score += 200
+            if (genresLower.any { it.contains(normalizedQuery.lowercase()) }) score += 80
+
+            queryWords.forEach { word ->
+                if (titleLower.contains(word)) score += 50
+                if (descLower.contains(word)) score += 10
+                if (genresLower.any { it.contains(word) }) score += 25
+            }
+            item to score
+        }.filter { it.second > 0 }
+         .sortedByDescending { it.second }
+         .map { it.first }
+
+        val matches = scoredMatches.ifEmpty {
+            pool.filter { item ->
+                val desc = item.description?.lowercase() ?: ""
+                queryWords.any { word -> 
+                    item.title.lowercase().contains(word) || 
+                    desc.contains(word) ||
+                    item.genres.any { g -> g.lowercase().contains(word) }
+                }
+            }
         }
 
-        val formattedTitle = normalizedQuery.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
-        val dynamicItem = CatalogItem(
-            id = "movie-${normalizedQuery.lowercase().replace(Regex("\\s+"), "-")}",
-            sourceId = "123moviesfree",
-            title = formattedTitle,
-            kind = MediaKind.MOVIE,
-            description = "Película $formattedTitle",
-            releaseYear = 2024,
-            posterUrl = "https://image.tmdb.org/t/p/w500/f89U3A9m3I2oR141BAn1A2S4f3p.jpg"
-        )
-
-        return listOf(dynamicItem).toEntries().paginate(page, pageSize)
+        return matches.toEntries().paginate(page, pageSize)
     }
 
     suspend fun details(entry: EngineCatalogEntry): EngineCatalogDetails? =

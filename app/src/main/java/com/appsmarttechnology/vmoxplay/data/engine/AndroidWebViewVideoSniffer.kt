@@ -16,10 +16,10 @@ import kotlinx.coroutines.withContext
 import kotlin.coroutines.resume
 
 /**
- * Headless WebView Video Sniffer (style of Seekee / Cloudstream / Web Video Caster).
+ * Headless WebView Video Sniffer (Exact Seekee Architecture: com.enzo.paulo / quan_function.postMessage).
  *
- * Loads a web page in a background WebView, passes Cloudflare / JS challenges natively,
- * intercepts network requests for .m3u8 or .mp4 video stream URLs, and returns a PlaybackAsset.
+ * Loads a target web page in a background WebView, passes Cloudflare / JS challenges natively,
+ * injects fetch/XHR and video element interception scripts, and communicates via JavaScriptInterface.
  */
 class AndroidWebViewVideoSniffer(
     private val context: Context,
@@ -58,16 +58,65 @@ class AndroidWebViewVideoSniffer(
 
                 mainHandler.postDelayed(timeoutRunnable, timeoutMs)
 
+                fun notifyResolved(url: String, title: String) {
+                    if (isResolved) return
+                    isResolved = true
+                    cleanup()
+                    val secureUrl = if (url.startsWith("http://", ignoreCase = true)) {
+                        url.replaceFirst("http://", "https://", ignoreCase = true)
+                    } else {
+                        url
+                    }
+                    val isM3u8 = secureUrl.contains(".m3u8", ignoreCase = true)
+                    val mimeType = if (isM3u8) "application/x-mpegURL" else "video/mp4"
+
+                    mainHandler.post {
+                        if (continuation.isActive) {
+                            continuation.resume(
+                                PlaybackAsset(
+                                    url = secureUrl,
+                                    mimeType = mimeType,
+                                    title = title
+                                )
+                            )
+                        }
+                    }
+                }
+
                 val client = object : WebViewClient() {
                     override fun onPageFinished(view: WebView?, url: String?) {
                         super.onPageFinished(view, url)
                         view?.evaluateJavascript("""
                             (function() {
                                 try {
-                                    var videos = document.querySelectorAll('video');
-                                    for(var i=0; i<videos.length; i++) { videos[i].play(); }
-                                    var buttons = document.querySelectorAll('.play-btn, .jw-display-icon-container, [id*="play"], [class*="play"]');
-                                    for(var j=0; j<buttons.length; j++) { buttons[j].click(); }
+                                    // Seekee JS Bridge method: intercept fetch and XHR
+                                    const origFetch = window.fetch;
+                                    window.fetch = async function(...args) {
+                                        const res = await origFetch.apply(this, args);
+                                        const u = res.url;
+                                        if (u && (u.includes('.m3u8') || u.includes('.mp4'))) {
+                                            if (window.quan_function) {
+                                                window.quan_function.postMessage(u);
+                                            }
+                                        }
+                                        return res;
+                                    };
+
+                                    // Scan video elements & sources
+                                    var videos = document.querySelectorAll('video, source');
+                                    for(var i=0; i<videos.length; i++) {
+                                        var src = videos[i].src || videos[i].getAttribute('src');
+                                        if(src && (src.includes('.m3u8') || src.includes('.mp4'))) {
+                                            if (window.quan_function) {
+                                                window.quan_function.postMessage(src);
+                                            }
+                                        }
+                                        videos[i].play();
+                                    }
+
+                                    // Click play buttons
+                                    var btns = document.querySelectorAll('.play-btn, .jw-display-icon-container, [id*="play"], [class*="play"], iframe');
+                                    for(var j=0; j<btns.length; j++) { btns[j].click(); }
                                 } catch(e) {}
                             })();
                         """.trimIndent(), null)
@@ -78,34 +127,9 @@ class AndroidWebViewVideoSniffer(
                         request: WebResourceRequest?
                     ): WebResourceResponse? {
                         val url = request?.url?.toString() ?: return super.shouldInterceptRequest(view, request)
-
                         if (isVideoUrl(url)) {
-                            val secureUrl = if (url.startsWith("http://", ignoreCase = true)) {
-                                url.replaceFirst("http://", "https://", ignoreCase = true)
-                            } else {
-                                url
-                            }
-
-                            val isM3u8 = secureUrl.contains(".m3u8", ignoreCase = true)
-                            val mimeType = if (isM3u8) "application/x-mpegURL" else "video/mp4"
-
-                            mainHandler.post {
-                                if (!isResolved) {
-                                    isResolved = true
-                                    cleanup()
-                                    if (continuation.isActive) {
-                                        continuation.resume(
-                                            PlaybackAsset(
-                                                url = secureUrl,
-                                                mimeType = mimeType,
-                                                title = item.title
-                                            )
-                                        )
-                                    }
-                                }
-                            }
+                            notifyResolved(url, item.title)
                         }
-
                         return super.shouldInterceptRequest(view, request)
                     }
                 }
@@ -116,6 +140,17 @@ class AndroidWebViewVideoSniffer(
                     wv.settings.javaScriptEnabled = true
                     wv.settings.domStorageEnabled = true
                     wv.settings.userAgentString = "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Mobile Safari/537.36"
+
+                    // Seekee JavaScript Interface Bridge
+                    wv.addJavascriptInterface(object {
+                        @android.webkit.JavascriptInterface
+                        fun postMessage(msg: String) {
+                            if (isVideoUrl(msg)) {
+                                notifyResolved(msg, item.title)
+                            }
+                        }
+                    }, "quan_function")
+
                     wv.webViewClient = client
                     wv.loadUrl(targetUrl)
                 } catch (e: Exception) {
