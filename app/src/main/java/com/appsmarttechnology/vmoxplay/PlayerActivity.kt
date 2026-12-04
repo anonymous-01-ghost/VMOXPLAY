@@ -1,12 +1,18 @@
 package com.appsmarttechnology.vmoxplay
 
 import android.annotation.SuppressLint
+import android.app.PictureInPictureParams
 import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.util.Rational
+import android.view.Menu
 import android.view.View
 import android.view.WindowManager
 import android.webkit.CookieManager
@@ -18,16 +24,21 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -36,7 +47,10 @@ import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.PlayerView
 import com.appsmarttechnology.vmoxplay.data.CatalogApi
+import com.appsmarttechnology.vmoxplay.data.HistoryEntry
+import com.appsmarttechnology.vmoxplay.data.HistoryStore
 import com.appsmarttechnology.vmoxplay.data.SourceConfig
+import com.appsmarttechnology.vmoxplay.ui.TimeText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -50,7 +64,7 @@ import java.util.concurrent.TimeUnit
  *
  * Abre la ficha en un WebView invisible (1x1), intercepta la petición del vídeo
  * real (.mp4 / .m3u8 / .mpd) y lo entrega a ExoPlayer con las cabeceras correctas
- * para evitar el error 403.
+ * para evitar el error 403. Además: calidad, velocidad, orientación, PiP e historial.
  */
 @UnstableApi
 class PlayerActivity : AppCompatActivity() {
@@ -62,6 +76,13 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var errorPanel: LinearLayout
     private lateinit var txtLoadingDetail: TextView
     private lateinit var txtError: TextView
+    private lateinit var txtNotice: TextView
+    private lateinit var playerTools: View
+    private lateinit var btnQuality: TextView
+    private lateinit var btnSpeed: TextView
+    private lateinit var btnOrientation: TextView
+    private lateinit var btnPip: TextView
+    private lateinit var historyStore: HistoryStore
 
     private val handler = Handler(Looper.getMainLooper())
 
@@ -74,12 +95,22 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private var pageUrl: String = ""
+    private var providedPlayerUrl: String? = null
+    private var historyKey: String = ""
     private var pageTitle: String = ""
+    private var subtitle: String = ""
+    private var posterUrl: String = ""
     private var lastLoadedUrl: String? = null
     private var videoFound = false
     private var iframeHops = 0
     private var probeAttempts = 0
     private var resumeOnStart = false
+    private var pendingResumeMs: Long = 0L
+    private var resumeDialog: AlertDialog? = null
+    private var videoHeights: List<Int> = emptyList()
+    private var speed: Float = 1f
+    private var orientationMode = 0
+    private var orientationBeforePip = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
 
     private val probeRunnable = object : Runnable {
         override fun run() {
@@ -97,15 +128,27 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    private val saveRunnable = object : Runnable {
+        override fun run() {
+            if (isFinishing || isDestroyed) return
+            saveProgress()
+            handler.postDelayed(this, SAVE_INTERVAL_MS)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         pageUrl = intent.getStringExtra(EXTRA_PAGE_URL).orEmpty()
+        providedPlayerUrl = intent.getStringExtra(EXTRA_PLAYER_URL)?.takeIf { it.isNotBlank() }
         if (pageUrl.isBlank()) {
             finish()
             return
         }
+        historyKey = intent.getStringExtra(EXTRA_HISTORY_KEY)?.takeIf { it.isNotBlank() } ?: pageUrl
         pageTitle = intent.getStringExtra(EXTRA_TITLE).orEmpty()
+        subtitle = intent.getStringExtra(EXTRA_SUBTITLE).orEmpty()
+        posterUrl = intent.getStringExtra(EXTRA_POSTER).orEmpty()
 
         setContentView(R.layout.activity_player)
         playerView = findViewById(R.id.playerView)
@@ -114,21 +157,235 @@ class PlayerActivity : AppCompatActivity() {
         errorPanel = findViewById(R.id.errorPanel)
         txtLoadingDetail = findViewById(R.id.txtLoadingDetail)
         txtError = findViewById(R.id.txtError)
+        txtNotice = findViewById(R.id.txtNotice)
+        playerTools = findViewById(R.id.playerTools)
+        btnQuality = findViewById(R.id.btnQuality)
+        btnSpeed = findViewById(R.id.btnSpeed)
+        btnOrientation = findViewById(R.id.btnOrientation)
+        btnPip = findViewById(R.id.btnPip)
 
-        txtLoadingDetail.text = if (pageTitle.isBlank()) {
-            "Abriendo la ficha…"
-        } else {
-            "Abriendo: $pageTitle"
+        historyStore = HistoryStore(this)
+        speed = prefs().getFloat(KEY_SPEED, 1f)
+
+        txtLoadingDetail.text = when {
+            subtitle.isNotBlank() -> "«${pageTitle}» · $subtitle"
+            pageTitle.isNotBlank() -> "Abriendo: $pageTitle"
+            else -> "Abriendo la ficha…"
         }
 
         findViewById<Button>(R.id.btnRetry).setOnClickListener { startFishing(reload = true) }
         findViewById<Button>(R.id.btnBrowser).setOnClickListener { openInBrowser() }
         findViewById<Button>(R.id.btnBack).setOnClickListener { finish() }
 
+        setupTools()
+        offerResumeIfNeeded()
+
         enterImmersiveMode()
         setupPlayer()
         setupWebView()
         startFishing(reload = false)
+    }
+
+    // ---------------------------------------------------------------- Herramientas
+
+    private fun setupTools() {
+        btnSpeed.text = speedLabel(speed)
+
+        playerView.setControllerVisibilityListener(
+            PlayerView.ControllerVisibilityListener { visibility ->
+                if (videoFound) {
+                    playerTools.visibility = visibility
+                }
+            }
+        )
+
+        btnQuality.setOnClickListener { showQualityMenu(it) }
+        btnSpeed.setOnClickListener { showSpeedMenu(it) }
+        btnOrientation.setOnClickListener { cycleOrientation() }
+        btnPip.setOnClickListener { enterPip() }
+        btnPip.isVisible = packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+    }
+
+    private fun showQualityMenu(anchor: View) {
+        val popup = PopupMenu(this, anchor)
+        val group = 1
+        popup.menu.add(group, 0, 0, "Automática")
+        videoHeights.forEachIndexed { index, height ->
+            popup.menu.add(group, height, index + 1, "${height}p")
+        }
+        popup.setOnMenuItemClickListener { item ->
+            applyQuality(if (item.itemId == 0) null else item.itemId)
+            true
+        }
+        popup.show()
+    }
+
+    private fun applyQuality(height: Int?) {
+        val builder = player.trackSelectionParameters.buildUpon()
+        if (height == null) {
+            builder.setMaxVideoSize(Int.MAX_VALUE, Int.MAX_VALUE)
+            builder.setMinVideoSize(0, 0)
+            btnQuality.text = "Auto"
+            showNotice("Calidad automática")
+        } else {
+            builder.setMaxVideoSize(Int.MAX_VALUE, height)
+            builder.setMinVideoSize(1, height)
+            btnQuality.text = "${height}p"
+            showNotice("Calidad: ${height}p")
+        }
+        player.trackSelectionParameters = builder.build()
+    }
+
+    private fun showSpeedMenu(anchor: View) {
+        val popup = PopupMenu(this, anchor)
+        SPEEDS.forEachIndexed { index, value ->
+            popup.menu.add(Menu.NONE, (value * 100).toInt(), index, speedLabel(value))
+        }
+        popup.setOnMenuItemClickListener { item ->
+            applySpeed(item.itemId / 100f)
+            true
+        }
+        popup.show()
+    }
+
+    private fun applySpeed(value: Float) {
+        speed = value
+        if (::player.isInitialized) player.setPlaybackSpeed(value)
+        btnSpeed.text = speedLabel(value)
+        prefs().edit().putFloat(KEY_SPEED, value).apply()
+        showNotice("Velocidad: ${speedLabel(value)}")
+    }
+
+    private fun speedLabel(value: Float): String =
+        if (value == value.toInt().toFloat()) "${value.toInt()}x" else "${value}x"
+
+    private fun cycleOrientation() {
+        orientationMode = (orientationMode + 1) % 3
+        when (orientationMode) {
+            0 -> requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR
+            1 -> requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            else -> requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        }
+        btnOrientation.text = when (orientationMode) {
+            0 -> "Auto"
+            1 -> "Horiz."
+            else -> "Vert."
+        }
+        showNotice("Orientación: ${btnOrientation.text}")
+    }
+
+    private fun enterPip() {
+        if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+            Toast.makeText(this, "Este dispositivo no admite ventana flotante.", Toast.LENGTH_SHORT)
+                .show()
+            return
+        }
+        if (!videoFound) {
+            Toast.makeText(this, "El vídeo todavía se está preparando.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        enterPipSafely()
+    }
+
+    /**
+     * PiP exige una actividad redimensionable: si el usuario fijó una orientación,
+     * hay que soltarla antes de entrar en ventana flotante.
+     */
+    private fun enterPipSafely() {
+        resumeDialog?.dismiss()
+        resumeDialog = null
+        val attempt = {
+            runCatching { enterPictureInPictureMode(pipParams()) }.getOrDefault(false)
+        }
+        if (requestedOrientation != ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) {
+            orientationBeforePip = requestedOrientation
+            orientationMode = 0
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            handler.postDelayed({
+                Log.d(TAG, "PiP solicitado (tras soltar orientación)")
+                attempt()
+            }, 300)
+        } else {
+            Log.d(TAG, "PiP solicitado")
+            attempt()
+        }
+    }
+
+    private fun pipParams(): PictureInPictureParams =
+        PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build()
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        Log.d(TAG, "onUserLeaveHint videoFound=$videoFound playing=${::player.isInitialized && player.isPlaying}")
+        if (videoFound && ::player.isInitialized && player.playWhenReady &&
+            packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+        ) {
+            enterPipSafely()
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        if (isInPictureInPictureMode) {
+            playerTools.visibility = View.GONE
+        } else if (videoFound) {
+            playerTools.visibility = View.VISIBLE
+            if (orientationBeforePip != ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) {
+                requestedOrientation = orientationBeforePip
+                orientationBeforePip = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
+        }
+    }
+
+    private fun showNotice(message: String) {
+        txtNotice.text = message
+        txtNotice.visibility = View.VISIBLE
+        handler.removeCallbacks(noticeRunnable)
+        handler.postDelayed(noticeRunnable, NOTICE_MS)
+    }
+
+    private val noticeRunnable = Runnable { txtNotice.visibility = View.GONE }
+
+    // ---------------------------------------------------------------- Historial
+
+    private fun offerResumeIfNeeded() {
+        val entry = historyStore.find(historyKey) ?: return
+        if (!entry.hasProgress) return
+        pendingResumeMs = entry.positionMs
+        resumeDialog = AlertDialog.Builder(this)
+            .setTitle("Continuar viendo")
+            .setMessage(
+                "Te quedaste en ${TimeText.format(entry.positionMs)} de " +
+                    (entry.subtitle?.takeIf { it.isNotBlank() } ?: entry.title) + "."
+            )
+            .setPositiveButton("Reanudar") { _, _ -> pendingResumeMs = entry.positionMs }
+            .setNegativeButton("Empezar de nuevo") { _, _ -> pendingResumeMs = 0 }
+            .setOnDismissListener { resumeDialog = null }
+            .show()
+    }
+
+    private fun saveProgress() {
+        if (!videoFound || !::player.isInitialized) return
+        val duration = player.duration
+        if (duration <= 0) return
+        val position = player.currentPosition.coerceAtLeast(0)
+        historyStore.save(
+            HistoryEntry(
+                key = historyKey,
+                title = pageTitle.ifBlank { "Sin título" },
+                subtitle = subtitle.takeIf { it.isNotBlank() },
+                posterUrl = posterUrl.takeIf { it.isNotBlank() },
+                pageUrl = pageUrl,
+                playerUrl = providedPlayerUrl,
+                positionMs = position,
+                durationMs = duration,
+                kind = if (pageUrl.contains("/serie/") || historyKey.contains("/serie/")) "serie" else "movie",
+                updatedAt = System.currentTimeMillis()
+            )
+        )
     }
 
     // ---------------------------------------------------------------- Reproductor
@@ -141,13 +398,29 @@ class PlayerActivity : AppCompatActivity() {
                     Log.w(TAG, "Error de reproducción: ${error.errorCodeName}", error)
                     fail("No se pudo reproducir esta fuente (${error.errorCodeName}).\n\nPrueba a recargar la ficha o abre la página en el navegador.")
                 }
+
+                override fun onTracksChanged(tracks: Tracks) {
+                    updateVideoHeights(tracks)
+                }
             })
         }
         playerView.player = player
+        player.setPlaybackSpeed(speed)
+    }
+
+    private fun updateVideoHeights(tracks: Tracks) {
+        val heights = LinkedHashSet<Int>()
+        tracks.groups.forEach { group ->
+            if (group.type != C.TRACK_TYPE_VIDEO) return@forEach
+            for (index in 0 until group.length) {
+                val height = group.getTrackFormat(index).height
+                if (height > 0) heights.add(height)
+            }
+        }
+        videoHeights = heights.sortedDescending()
     }
 
     private fun playNative(videoUrl: String) {
-        // El CDN suele validar el Referer del reproductor que acaba de pedir el vídeo.
         val currentUrl = webView.url ?: lastLoadedUrl ?: pageUrl
         val referer = SourceConfig.refererFor(currentUrl)
         val cookie = runCatching { CookieManager.getInstance().getCookie(videoUrl) }.getOrNull()
@@ -182,7 +455,17 @@ class PlayerActivity : AppCompatActivity() {
         Log.d(TAG, "Reproduciendo fuente: $videoUrl")
         player.setMediaSource(source)
         player.prepare()
+        player.setPlaybackSpeed(speed)
         player.playWhenReady = true
+
+        if (pendingResumeMs > 0) {
+            player.seekTo(pendingResumeMs)
+            showNotice("Reanudando desde ${TimeText.format(pendingResumeMs)}")
+            pendingResumeMs = 0
+        }
+
+        handler.removeCallbacks(saveRunnable)
+        handler.postDelayed(saveRunnable, SAVE_INTERVAL_MS)
     }
 
     // ---------------------------------------------------------------- Pesca
@@ -207,7 +490,8 @@ class PlayerActivity : AppCompatActivity() {
         }
 
         webView.addJavascriptInterface(VideoBridge(), "VmoxBridge")
-        val debuggable = (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+        val debuggable =
+            (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
         if (debuggable) WebView.setWebContentsDebuggingEnabled(true)
 
         webView.webViewClient = object : WebViewClient() {
@@ -299,6 +583,8 @@ class PlayerActivity : AppCompatActivity() {
 
         errorPanel.visibility = View.GONE
         loadingPanel.visibility = View.VISIBLE
+        playerTools.visibility = View.GONE
+        btnQuality.text = "Auto"
 
         handler.removeCallbacks(probeRunnable)
         handler.removeCallbacks(timeoutRunnable)
@@ -312,7 +598,7 @@ class PlayerActivity : AppCompatActivity() {
         // Primero se pide la URL del reproductor incrustado; si no existe,
         // se carga la ficha tal cual y se deja trabajar al sniffer.
         lifecycleScope.launch {
-            val playerUrl = withContext(Dispatchers.IO) {
+            val playerUrl = providedPlayerUrl ?: withContext(Dispatchers.IO) {
                 runCatching { CatalogApi.playbackUrl(pageUrl) }.getOrNull()
             }
             if (videoFound || isFinishing || isDestroyed) return@launch
@@ -324,7 +610,7 @@ class PlayerActivity : AppCompatActivity() {
             } else {
                 "Abriendo la ficha…"
             }
-            webView.loadUrl(lastLoadedUrl!!)
+            loadPage(lastLoadedUrl!!)
             scheduleProbes()
         }
     }
@@ -429,7 +715,7 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun openInBrowser() {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(pageUrl))
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(lastLoadedUrl ?: pageUrl))
         runCatching { startActivity(intent) }
             .onFailure {
                 Toast.makeText(this, "No hay un navegador disponible.", Toast.LENGTH_SHORT).show()
@@ -446,6 +732,8 @@ class PlayerActivity : AppCompatActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
+    private fun prefs() = getSharedPreferences("vmox_player_prefs", MODE_PRIVATE)
+
     // ---------------------------------------------------------------- Ciclo de vida
 
     override fun onStart() {
@@ -457,6 +745,7 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
+        saveProgress()
         if (::player.isInitialized) {
             resumeOnStart = player.playWhenReady
             player.pause()
@@ -465,6 +754,7 @@ class PlayerActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
+        if (videoFound) saveProgress()
         if (::player.isInitialized) {
             player.release()
         }
@@ -481,7 +771,12 @@ class PlayerActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_PAGE_URL = "com.appsmarttechnology.vmoxplay.PAGE_URL"
+        const val EXTRA_PLAYER_URL = "com.appsmarttechnology.vmoxplay.PLAYER_URL"
+        const val EXTRA_HISTORY_KEY = "com.appsmarttechnology.vmoxplay.HISTORY_KEY"
         const val EXTRA_TITLE = "com.appsmarttechnology.vmoxplay.TITLE"
+        const val EXTRA_SUBTITLE = "com.appsmarttechnology.vmoxplay.SUBTITLE"
+        const val EXTRA_POSTER = "com.appsmarttechnology.vmoxplay.POSTER"
+        const val KEY_SPEED = "playback_speed"
 
         private const val TAG = "VMOXPlayer"
 
@@ -489,6 +784,10 @@ class PlayerActivity : AppCompatActivity() {
         private const val PROBE_INTERVAL_MS = 2_500L
         private const val MAX_PROBES = 14
         private const val MAX_IFRAME_HOPS = 2
+        private const val SAVE_INTERVAL_MS = 5_000L
+        private const val NOTICE_MS = 2_800L
+
+        private val SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
 
         private val AD_HOSTS = listOf(
             "doubleclick",

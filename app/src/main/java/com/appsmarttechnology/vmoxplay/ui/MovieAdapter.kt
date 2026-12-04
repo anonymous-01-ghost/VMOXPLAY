@@ -23,6 +23,8 @@ class MovieAdapter(
         notifyDataSetChanged()
     }
 
+    fun isEmpty(): Boolean = items.isEmpty()
+
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): MovieHolder {
         val view = LayoutInflater.from(parent.context)
             .inflate(R.layout.item_movie, parent, false)

@@ -1,0 +1,352 @@
+package com.appsmarttechnology.vmoxplay
+
+import android.content.Intent
+import android.os.Bundle
+import android.text.TextUtils
+import android.view.Gravity
+import android.view.LayoutInflater
+import android.view.View
+import android.widget.Button
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
+import android.widget.Toast
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
+import androidx.core.view.isVisible
+import androidx.lifecycle.lifecycleScope
+import coil.load
+import com.appsmarttechnology.vmoxplay.data.CastMember
+import com.appsmarttechnology.vmoxplay.data.CatalogApi
+import com.appsmarttechnology.vmoxplay.data.EpisodeItem
+import com.appsmarttechnology.vmoxplay.data.HistoryStore
+import com.appsmarttechnology.vmoxplay.data.SourceConfig
+import com.appsmarttechnology.vmoxplay.data.TitleDetails
+import com.appsmarttechnology.vmoxplay.ui.TimeText
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Pantalla 2: ficha de la película o serie.
+ *
+ * Película: sinopsis, reparto y botón de reproducción (con "reanudar" si hay historial).
+ * Serie: selector de temporadas y listado de episodios con su enlace de reproductor.
+ */
+class DetailActivity : AppCompatActivity() {
+
+    companion object {
+        const val EXTRA_PAGE_URL = "com.appsmarttechnology.vmoxplay.DETAIL_PAGE_URL"
+        const val EXTRA_TITLE = "com.appsmarttechnology.vmoxplay.DETAIL_TITLE"
+        const val EXTRA_POSTER = "com.appsmarttechnology.vmoxplay.DETAIL_POSTER"
+    }
+
+    private lateinit var historyStore: HistoryStore
+    private lateinit var imgBackdrop: ImageView
+    private lateinit var imgPoster: ImageView
+    private lateinit var txtTitle: TextView
+    private lateinit var txtMeta: TextView
+    private lateinit var txtGenres: TextView
+    private lateinit var btnPlay: Button
+    private lateinit var txtOverview: TextView
+    private lateinit var txtCastTitle: TextView
+    private lateinit var castScroll: View
+    private lateinit var castContainer: LinearLayout
+    private lateinit var seriesSection: View
+    private lateinit var seasonsContainer: LinearLayout
+    private lateinit var episodesContainer: LinearLayout
+    private lateinit var detailProgress: ProgressBar
+    private lateinit var txtDetailError: TextView
+
+    private var pageUrl: String = ""
+    private var details: TitleDetails? = null
+    private var selectedSeason: Int = 1
+    private val episodesCache = HashMap<Int, List<EpisodeItem>>()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_detail)
+        historyStore = HistoryStore(this)
+
+        pageUrl = intent.getStringExtra(EXTRA_PAGE_URL).orEmpty()
+        if (pageUrl.isBlank()) {
+            finish()
+            return
+        }
+
+        imgBackdrop = findViewById(R.id.imgBackdrop)
+        imgPoster = findViewById(R.id.imgPoster)
+        txtTitle = findViewById(R.id.txtTitle)
+        txtMeta = findViewById(R.id.txtMeta)
+        txtGenres = findViewById(R.id.txtGenres)
+        btnPlay = findViewById(R.id.btnPlay)
+        txtOverview = findViewById(R.id.txtOverview)
+        txtCastTitle = findViewById(R.id.txtCastTitle)
+        castScroll = findViewById(R.id.castScroll)
+        castContainer = findViewById(R.id.castContainer)
+        seriesSection = findViewById(R.id.seriesSection)
+        seasonsContainer = findViewById(R.id.seasonsContainer)
+        episodesContainer = findViewById(R.id.episodesContainer)
+        detailProgress = findViewById(R.id.detailProgress)
+        txtDetailError = findViewById(R.id.txtDetailError)
+
+        findViewById<View>(R.id.btnBack).setOnClickListener { finish() }
+
+        // Datos provisionales venidos de la búsqueda mientras llega la ficha.
+        txtTitle.text = intent.getStringExtra(EXTRA_TITLE).orEmpty()
+        imgPoster.load(intent.getStringExtra(EXTRA_POSTER)) {
+            placeholder(R.color.panel_high)
+            error(R.color.panel_high)
+        }
+
+        loadDetails()
+    }
+
+    private fun loadDetails() {
+        detailProgress.isVisible = true
+        txtDetailError.isVisible = false
+        lifecycleScope.launch {
+            val loaded = withContext(Dispatchers.IO) {
+                runCatching { CatalogApi.details(pageUrl) }.getOrNull()
+            }
+            detailProgress.isVisible = false
+            if (loaded == null) {
+                txtDetailError.isVisible = true
+                txtDetailError.text =
+                    "No se pudo cargar la ficha. Comprueba tu conexión e inténtalo de nuevo."
+                return@launch
+            }
+            details = loaded
+            bind(loaded)
+        }
+    }
+
+    private fun bind(data: TitleDetails) {
+        txtTitle.text = data.title
+        txtMeta.text = listOfNotNull(
+            data.year,
+            data.runtimeMinutes?.let { "$it min" },
+            data.rating?.let { "★ $it" },
+            if (data.isSeries) "Serie" else "Película"
+        ).joinToString(" · ")
+        txtGenres.text = data.genres.joinToString(" · ")
+        txtGenres.isVisible = data.genres.isNotEmpty()
+        txtOverview.text = data.overview.orEmpty()
+        txtOverview.isVisible = !data.overview.isNullOrBlank()
+
+        imgPoster.load(data.posterUrl) {
+            placeholder(R.color.panel_high)
+            error(R.color.panel_high)
+            crossfade(true)
+        }
+        imgBackdrop.load(data.backdropUrl ?: data.posterUrl) {
+            placeholder(R.color.panel_high)
+            error(R.color.panel_high)
+            crossfade(true)
+        }
+
+        bindCast(data.cast)
+
+        if (data.isSeries) {
+            btnPlay.isVisible = false
+            seriesSection.isVisible = true
+            selectedSeason = data.seasons.firstOrNull()?.number ?: 1
+            buildSeasons(data)
+            loadEpisodes()
+        } else {
+            btnPlay.isVisible = true
+            seriesSection.isVisible = false
+            val history = historyStore.find(pageUrl)
+            btnPlay.text = if (history?.hasProgress == true) {
+                "▶  Reanudar desde ${TimeText.format(history.positionMs)}"
+            } else {
+                "▶  Reproducir"
+            }
+            btnPlay.setOnClickListener {
+                play(
+                    pageUrl = data.key,
+                    title = data.title,
+                    episode = null,
+                    poster = data.posterUrl,
+                    historyKey = data.key
+                )
+            }
+        }
+    }
+
+    private fun bindCast(cast: List<CastMember>) {
+        castContainer.removeAllViews()
+        castScroll.isVisible = cast.isNotEmpty()
+        txtCastTitle.isVisible = cast.isNotEmpty()
+
+        val photoSize = dp(72)
+        cast.take(12).forEach { member ->
+            val column = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(photoSize, LinearLayout.LayoutParams.WRAP_CONTENT)
+                    .apply { marginEnd = dp(10) }
+            }
+            val photo = ImageView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(photoSize, photoSize)
+                background = ContextCompat.getDrawable(this@DetailActivity, R.drawable.bg_poster)
+                clipToOutline = true
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                load(member.photoUrl) {
+                    placeholder(R.color.panel_high)
+                    error(R.color.panel_high)
+                }
+            }
+            val name = TextView(this).apply {
+                text = member.name
+                setTextColor(ContextCompat.getColor(this@DetailActivity, R.color.text_primary))
+                textSize = 10f
+                gravity = Gravity.CENTER
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+                setPadding(0, dp(4), 0, 0)
+            }
+            column.addView(photo)
+            column.addView(name)
+            castContainer.addView(column)
+        }
+    }
+
+    private fun buildSeasons(data: TitleDetails) {
+        seasonsContainer.removeAllViews()
+        data.seasons.forEach { season ->
+            val selected = season.number == selectedSeason
+            val chip = TextView(this).apply {
+                text = if (season.episodeCount > 0) {
+                    "${season.name} (${season.episodeCount})"
+                } else {
+                    season.name
+                }
+                textSize = 11f
+                setTextColor(
+                    ContextCompat.getColor(
+                        this@DetailActivity,
+                        if (selected) R.color.on_accent else R.color.text_primary
+                    )
+                )
+                background = ContextCompat.getDrawable(
+                    this@DetailActivity,
+                    if (selected) R.drawable.bg_button else R.drawable.bg_input
+                )
+                setPadding(dp(14), dp(9), dp(14), dp(9))
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = dp(8) }
+                setOnClickListener {
+                    if (selectedSeason != season.number) {
+                        selectedSeason = season.number
+                        buildSeasons(data)
+                        loadEpisodes()
+                    }
+                }
+            }
+            seasonsContainer.addView(chip)
+        }
+    }
+
+    private fun loadEpisodes() {
+        val data = details ?: return
+        val itemId = data.episodeItemId ?: return
+        val season = selectedSeason
+
+        episodesCache[season]?.let {
+            renderEpisodes(it)
+            return
+        }
+
+        episodesContainer.removeAllViews()
+        episodesContainer.addView(hint("Cargando episodios…"))
+
+        lifecycleScope.launch {
+            val episodes = withContext(Dispatchers.IO) {
+                runCatching { CatalogApi.episodes(itemId, season) }.getOrDefault(emptyList())
+            }
+            if (selectedSeason != season) return@launch
+            episodesCache[season] = episodes
+            renderEpisodes(episodes)
+        }
+    }
+
+    private fun renderEpisodes(episodes: List<EpisodeItem>) {
+        episodesContainer.removeAllViews()
+        if (episodes.isEmpty()) {
+            episodesContainer.addView(hint("No hay episodios disponibles en esta temporada."))
+            return
+        }
+
+        val data = details ?: return
+        episodes.forEach { episode ->
+            val row = LayoutInflater.from(this)
+                .inflate(R.layout.item_episode, episodesContainer, false)
+
+            row.findViewById<TextView>(R.id.txtEpisodeLabel).text = episode.label
+            row.findViewById<TextView>(R.id.txtEpisodeTitle).text = episode.title
+            row.findViewById<TextView>(R.id.txtEpisodeMeta).text = listOfNotNull(
+                episode.runtimeMinutes?.let { "$it min" },
+                "Temporada ${episode.season}"
+            ).joinToString(" · ")
+            val overview = row.findViewById<TextView>(R.id.txtEpisodeOverview)
+            overview.text = episode.overview.orEmpty()
+            overview.isVisible = !episode.overview.isNullOrBlank()
+            row.findViewById<ImageView>(R.id.imgStill).load(episode.stillUrl) {
+                placeholder(R.color.panel_high)
+                error(R.color.panel_high)
+            }
+
+            row.alpha = if (episode.playable) 1f else 0.45f
+            row.setOnClickListener {
+                if (!episode.playable) {
+                    Toast.makeText(this, "Este episodio no está disponible.", Toast.LENGTH_SHORT)
+                        .show()
+                    return@setOnClickListener
+                }
+                val historyKey = if (episode.key.startsWith("http")) {
+                    episode.key
+                } else {
+                    SourceConfig.BASE_URL + episode.key
+                }
+                play(
+                    pageUrl = data.key,
+                    title = data.title,
+                    episode = episode,
+                    poster = episode.stillUrl ?: data.posterUrl,
+                    historyKey = historyKey
+                )
+            }
+            episodesContainer.addView(row)
+        }
+    }
+
+    private fun play(
+        pageUrl: String,
+        title: String,
+        episode: EpisodeItem?,
+        poster: String?,
+        historyKey: String
+    ) {
+        val intent = Intent(this, PlayerActivity::class.java)
+            .putExtra(PlayerActivity.EXTRA_PAGE_URL, pageUrl)
+            .putExtra(PlayerActivity.EXTRA_HISTORY_KEY, historyKey)
+            .putExtra(PlayerActivity.EXTRA_TITLE, title)
+            .putExtra(PlayerActivity.EXTRA_SUBTITLE, episode?.label.orEmpty())
+            .putExtra(PlayerActivity.EXTRA_POSTER, poster.orEmpty())
+            .putExtra(PlayerActivity.EXTRA_PLAYER_URL, episode?.playerUrl.orEmpty())
+        startActivity(intent)
+    }
+
+    private fun hint(text: String): TextView = TextView(this).apply {
+        this.text = text
+        setTextColor(ContextCompat.getColor(this@DetailActivity, R.color.text_muted))
+        textSize = 12f
+        setPadding(0, dp(12), 0, dp(12))
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+}

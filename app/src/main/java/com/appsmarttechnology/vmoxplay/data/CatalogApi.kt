@@ -5,6 +5,7 @@ import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
@@ -17,7 +18,6 @@ import java.util.concurrent.TimeUnit
 object CatalogApi {
 
     private const val API_BASE = SourceConfig.BASE_URL + "/api/rest/v1"
-    private const val POSTER_BASE = "https://image.tmdb.org/t/p/w342"
 
     private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
@@ -67,13 +67,7 @@ object CatalogApi {
             val pageUrl = if (relative.startsWith("http")) relative else SourceConfig.BASE_URL + relative
             val kind = if (item.optString("kind") == "movie") "Película" else "Serie"
             val year = item.optInt("year", 0).takeIf { it > 0 }?.toString()
-
-            val posterPath = item.optString("poster_path")
-            val poster = when {
-                posterPath.isBlank() -> null
-                posterPath.startsWith("http") -> posterPath
-                else -> POSTER_BASE + posterPath
-            }
+            val poster = imageUrl(item.optString("poster_path"), "w342")
 
             results += SearchResult(
                 title = title,
@@ -84,6 +78,123 @@ object CatalogApi {
             )
         }
         return results
+    }
+
+    // ---------------------------------------------------------------- Fichas
+
+    /** Ficha completa (película o serie) con reparto, géneros y temporadas. */
+    fun details(pageUrl: String): TitleDetails? {
+        val kind = when {
+            pageUrl.contains("/serie/") -> "serie"
+            pageUrl.contains("/pelicula/") -> "movie"
+            else -> return null
+        }
+        val slug = pageUrl.trimEnd('/').substringAfterLast('/')
+        if (slug.isBlank()) return null
+
+        val body = getJson("$API_BASE/content/$kind/$slug") ?: return null
+        val item = body.optJSONObject("item") ?: return null
+        val title = item.optString("title")
+        if (title.isBlank()) return null
+
+        val genres = ArrayList<String>()
+        item.optJSONArray("genres")?.let { array ->
+            for (index in 0 until array.length()) {
+                val genre = array.optJSONObject(index) ?: continue
+                val name = genre.optString("title").ifBlank { genre.optString("name") }
+                if (name.isNotBlank()) genres += name
+            }
+        }
+
+        val cast = ArrayList<CastMember>()
+        body.optJSONArray("cast")?.let { array ->
+            for (index in 0 until array.length()) {
+                val member = array.optJSONObject(index) ?: continue
+                val name = member.optString("name")
+                if (name.isBlank()) continue
+                cast += CastMember(
+                    name = name,
+                    role = member.optString("role").ifBlank { null },
+                    photoUrl = member.optString("profile_url").ifBlank { null }
+                )
+            }
+        }
+
+        val seasons = ArrayList<SeasonInfo>()
+        body.optJSONArray("episode_seasons")?.let { array ->
+            for (index in 0 until array.length()) {
+                val season = array.optJSONObject(index) ?: continue
+                val number = season.optInt("season", 0)
+                if (number <= 0) continue
+                seasons += SeasonInfo(
+                    number = number,
+                    name = season.optString("name").ifBlank { "Temporada $number" },
+                    episodeCount = season.optInt("count", 0),
+                    posterUrl = imageUrl(season.optString("poster_path"), "w185")
+                )
+            }
+        }
+
+        // El id de episodios viene dentro de las URLs del "episode_loader"
+        // (item_id=123), no como campo suelto.
+        val loader = body.optJSONObject("episode_loader")
+        val episodeItemId = loader?.let { data ->
+            val fromUrl = Regex("""item_id=(\d+)""")
+                .find(data.optString("episodes_url"))
+                ?.groupValues?.getOrNull(1)?.toIntOrNull()
+            fromUrl ?: data.optInt("item_id", 0).takeIf { it > 0 }
+        } ?: item.optInt("catalog_item_id", 0).takeIf { it > 0 }
+
+        return TitleDetails(
+            key = pageUrl,
+            kind = kind,
+            title = title,
+            overview = item.optString("overview").ifBlank { null },
+            year = item.optInt("year", 0).takeIf { it > 0 }?.toString(),
+            runtimeMinutes = item.optInt("runtime", 0).takeIf { it > 0 },
+            rating = item.optDouble("vote_average", 0.0).takeIf { it > 0 }
+                ?.let { String.format(Locale.US, "%.1f", it) },
+            posterUrl = imageUrl(item.optString("poster_path"), "w342"),
+            backdropUrl = imageUrl(item.optString("backdrop_path"), "w780"),
+            genres = genres,
+            cast = cast,
+            seasons = seasons,
+            episodeItemId = episodeItemId
+        )
+    }
+
+    /** Episodios de una temporada, con su enlace de reproductor. */
+    fun episodes(itemId: Int, season: Int): List<EpisodeItem> {
+        val url = "$API_BASE/episodes?item_id=$itemId&season=$season&limit=50&page=1"
+        val body = getJson(url) ?: return emptyList()
+        val array = body.optJSONArray("episodes") ?: return emptyList()
+
+        val episodes = ArrayList<EpisodeItem>(array.length())
+        for (index in 0 until array.length()) {
+            val item = array.optJSONObject(index) ?: continue
+            val number = item.optInt("episode", 0)
+            if (number <= 0) continue
+            val playerUrl = item.optString("player_url").ifBlank { null }
+            episodes += EpisodeItem(
+                season = item.optInt("season", season),
+                number = number,
+                title = item.optString("title").ifBlank { "Episodio $number" },
+                overview = item.optString("overview").ifBlank { null },
+                runtimeMinutes = item.optInt("runtime", 0).takeIf { it > 0 },
+                stillUrl = imageUrl(item.optString("still_path"), "w300"),
+                playerUrl = playerUrl,
+                playable = item.optBoolean("playable", false) || playerUrl != null,
+                key = item.optString("url").ifBlank { "s$season-e$number" }
+            )
+        }
+        return episodes.sortedBy { it.number }
+    }
+
+    /** Construye una URL absoluta de imagen de TMDB a partir de su ruta. */
+    fun imageUrl(path: String?, size: String): String? {
+        if (path.isNullOrBlank()) return null
+        if (path.startsWith("http")) return path
+        return "https://image.tmdb.org/t/p/$size$path"
     }
 
     private fun getJson(url: String): JSONObject? = runCatching {

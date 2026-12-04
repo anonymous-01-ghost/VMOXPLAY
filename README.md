@@ -1,8 +1,8 @@
 # VMOX PLAY
 
-Aplicación Android (Kotlin) que busca películas en la web y las reproduce en un
-reproductor nativo propio (AndroidX Media3 / ExoPlayer), evitando redirecciones,
-anuncios y ventanas emergentes.
+Aplicación Android (Kotlin) que busca películas y series en la web y las reproduce en un
+reproductor nativo propio (AndroidX Media3 / ExoPlayer), evitando redirecciones, anuncios y
+ventanas emergentes.
 
 ## Cómo funciona
 
@@ -11,9 +11,15 @@ anuncios y ventanas emergentes.
    - `HttpSearchEngine`: descarga el HTML con OkHttp y lo interpreta con Jsoup (por si el sitio
      vuelve a renderizar en servidor).
    - `DomSearchEngine`: carga la búsqueda en un WebView real y extrae los resultados del DOM.
-2. **Resultados**: cuadrícula con póster (Coil), título, año y tipo.
+   - Además muestra **Continuar viendo** con el historial local (póster, capítulo y progreso).
+2. **Ficha** (`DetailActivity`):
+   - Película: fondo, póster, metadatos, géneros, sinopsis, reparto y botón de reproducción
+     (que pasa a ser *Reanudar desde mm:ss* si hay progreso guardado).
+   - Serie: selector de temporadas y listado de episodios (miniatura, título, duración y sinopsis);
+     cada episodio trae su propio enlace de reproductor.
 3. **Reproductor** (`PlayerActivity`):
-   - Resuelve la página del reproductor incrustado de la ficha (`/api/rest/v1/content/{kind}/{slug}`).
+   - Resuelve la página del reproductor incrustado de la ficha (`/api/rest/v1/content/{kind}/{slug}`)
+     o usa directamente el enlace del episodio.
    - Carga esa página en un WebView invisible (1×1). El player rechaza peticiones sin `Referer`
      de la web, así que el documento se descarga con OkHttp con las cabeceras correctas y se le
      sirve al WebView.
@@ -24,19 +30,37 @@ anuncios y ventanas emergentes.
    - Reproduce en ExoPlayer con `User-Agent`, `Referer`, `Origin` y cookies para evitar el **403**.
    - Vacía el WebView al empezar la reproducción para que no suene nada por detrás.
 
+## Controles del reproductor
+
+| Herramienta | Qué hace |
+|---|---|
+| **Calidad** | Lista las resoluciones disponibles en el stream (`Auto`, `1080p`, `720p`…) y fija la elegida |
+| **Velocidad** | 0.5×, 0.75×, 1×, 1.25×, 1.5× y 2×; se recuerda entre sesiones |
+| **Orientación** | Ciclo automático → horizontal → vertical (se suelta al entrar en PiP) |
+| **PiP** | Ventana flotante; también entra sola al salir de la app mientras reproduce |
+
+El progreso se guarda cada 5 segundos y al salir, y la ficha ofrece reanudar donde se quedó.
+
 ## Estructura
 
 ```text
 app/src/main/java/com/appsmarttechnology/vmoxplay/
-├── MainActivity.kt              · buscador + cuadrícula de resultados
-├── PlayerActivity.kt            · WebView invisible + sniffer + ExoPlayer
+├── MainActivity.kt              · buscador + "Continuar viendo"
+├── DetailActivity.kt            · ficha de película/serie con temporadas y episodios
+├── PlayerActivity.kt            · WebView invisible, sniffer, ExoPlayer y ajustes
 ├── data/
 │   ├── SourceConfig.kt          · dominio de la fuente y User-Agent
-│   ├── CatalogApi.kt            · API REST (búsqueda y player_url)
+│   ├── CatalogApi.kt            · API REST (búsqueda, fichas, episodios, player_url)
 │   ├── HttpSearchEngine.kt      · respaldo HTML + Jsoup
 │   ├── DomSearchEngine.kt       · respaldo WebView + DOM
+│   ├── HistoryStore.kt          · historial local con progreso
+│   ├── TitleDetails.kt          · modelo de ficha
+│   ├── EpisodeItem.kt           · modelo de episodio
 │   └── SearchResult.kt
-└── ui/MovieAdapter.kt           · adaptador de la cuadrícula
+└── ui/
+    ├── MovieAdapter.kt          · cuadrícula de resultados
+    ├── HistoryAdapter.kt        · carrusel de historial
+    └── TimeText.kt              · formato de tiempos
 ```
 
 ## Configuración de la fuente
@@ -55,13 +79,12 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`
 
 ## Estado y limitaciones conocidas
 
-- Verificado en emulador Android 14: búsqueda real con pósters y reproducción nativa de un
-  `master.m3u8` con ExoPlayer.
-- **Series**: la API no expone `player_url` para series; hay que elegir un episodio, algo que
-  aún no está implementado. La app muestra el aviso y ofrece abrir la ficha en el navegador.
-- Si el sitio cambia su HTML, sus selectores o el formato del player, el sniffer puede dejar de
-  encontrar el vídeo; el panel de error permite recargar o abrir en el navegador.
+- Verificado en emulador Android 14: búsqueda con pósters, fichas de película y serie, listado de
+  episodios, reproducción del `master.m3u8` con ExoPlayer, cambio de calidad y velocidad,
+  orientación bloqueada, ventana flotante (PiP) e historial con reanudación.
+- Si el sitio cambia su API, su HTML o su player, la app puede dejar de encontrar el vídeo.
 - Los enlaces de vídeo caducan en horas: no se guardan, se pescan en cada reproducción.
+- Algunos episodios pueden estar marcados como no disponibles por el propio sitio.
 
 ## Aviso
 
