@@ -286,7 +286,8 @@ class PlayerActivity : AppCompatActivity() {
         loadPlayerContent()
         offerResumeIfNeeded()
 
-        enterImmersiveMode()
+        WindowCompat.setDecorFitsSystemWindows(window, true)
+        showSystemBars()
         setupPlayer()
         setupWebView()
         startFishing(reload = false)
@@ -607,7 +608,7 @@ class PlayerActivity : AppCompatActivity() {
             containerParams.height = ViewGroup.LayoutParams.MATCH_PARENT
             playerInfoScroll.visibility = View.GONE
             btnFullscreen.text = "⤡"
-            hideSystemBars()
+            enterImmersiveMode()
             showNotice("Pantalla completa horizontal")
         } else {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -615,7 +616,9 @@ class PlayerActivity : AppCompatActivity() {
             containerParams.height = dp(220)
             playerInfoScroll.visibility = View.VISIBLE
             btnFullscreen.text = "⛶"
+            WindowCompat.setDecorFitsSystemWindows(window, true)
             showSystemBars()
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             showNotice("Volviste al reproductor")
         }
         playerContainer.layoutParams = containerParams
