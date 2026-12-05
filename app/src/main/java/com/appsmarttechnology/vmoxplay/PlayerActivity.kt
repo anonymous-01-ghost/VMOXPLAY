@@ -407,17 +407,13 @@ class PlayerActivity : AppCompatActivity() {
     private fun showMoreMenu(anchor: View) {
         val popup = PopupMenu(this, anchor)
         popup.menu.add(Menu.NONE, 1, 0, "Calidad")
-        popup.menu.add(Menu.NONE, 2, 1, "Subtítulos")
-        popup.menu.add(Menu.NONE, 3, 2, if (isFullscreen) "Salir de pantalla completa" else "Pantalla completa")
-        popup.menu.add(Menu.NONE, 4, 3, "Descargar")
+        popup.menu.add(Menu.NONE, 4, 1, "Descargar")
         if (packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
-            popup.menu.add(Menu.NONE, 5, 4, "Ventana flotante")
+            popup.menu.add(Menu.NONE, 5, 2, "Ventana flotante")
         }
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 1 -> showQualityMenu(anchor)
-                2 -> showSubtitleMenu(anchor)
-                3 -> toggleFullscreen()
                 4 -> downloadCurrent()
                 5 -> enterPip()
             }
