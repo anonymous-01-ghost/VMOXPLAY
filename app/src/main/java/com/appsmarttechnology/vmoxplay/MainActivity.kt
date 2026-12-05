@@ -28,6 +28,10 @@ import com.appsmarttechnology.vmoxplay.data.HistoryEntry
 import com.appsmarttechnology.vmoxplay.data.HistoryStore
 import com.appsmarttechnology.vmoxplay.data.HttpSearchEngine
 import com.appsmarttechnology.vmoxplay.data.SearchResult
+import com.appsmarttechnology.vmoxplay.data.catalog.CatalogDb
+import com.appsmarttechnology.vmoxplay.data.catalog.CatalogIndexer
+import com.appsmarttechnology.vmoxplay.data.catalog.IndexedTitle
+import com.appsmarttechnology.vmoxplay.data.catalog.SourceRegistry
 import com.appsmarttechnology.vmoxplay.ui.DownloadAdapter
 import com.appsmarttechnology.vmoxplay.ui.HistoryAdapter
 import com.appsmarttechnology.vmoxplay.ui.MovieAdapter
@@ -57,6 +61,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tabDownloads: TextView
     private lateinit var tabMyList: TextView
     private lateinit var recyclerDownloads: RecyclerView
+    private lateinit var btnRefreshCatalog: TextView
+    private lateinit var catalogDb: CatalogDb
     private lateinit var searchWebView: WebView
 
     private lateinit var adapter: MovieAdapter
@@ -65,6 +71,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var historyStore: HistoryStore
     private lateinit var favoritesStore: FavoritesStore
     private lateinit var domEngine: DomSearchEngine
+    private var catalogStatus: String = ""
 
     private val downloadHandler = Handler(Looper.getMainLooper())
     private val downloadPoll = object : Runnable {
@@ -102,6 +109,7 @@ class MainActivity : AppCompatActivity() {
 
         historyStore = HistoryStore(this)
         favoritesStore = FavoritesStore(this)
+        catalogDb = CatalogDb(this)
 
         adapter = MovieAdapter(::openDetail)
         recyclerMovies.layoutManager = GridLayoutManager(this, 3)
@@ -119,6 +127,23 @@ class MainActivity : AppCompatActivity() {
         domEngine = DomSearchEngine(searchWebView).apply { configure() }
 
         findViewById<Button>(R.id.btnSearch).setOnClickListener { startSearch() }
+        btnRefreshCatalog = findViewById(R.id.btnRefreshCatalog)
+        btnRefreshCatalog.setOnClickListener {
+            if (CatalogIndexer.isIndexing) {
+                toast("El catálogo ya se está actualizando")
+                return@setOnClickListener
+            }
+            txtStatus.text = "Actualizando catálogo local…"
+            lifecycleScope.launch {
+                CatalogIndexer.reindex(this@MainActivity) { status ->
+                    runOnUiThread {
+                        catalogStatus = status
+                        if (currentTab == Tab.MY_LIST) txtStatus.text = status
+                    }
+                }
+                runOnUiThread { loadMyList() }
+            }
+        }
         inputQuery.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_SEARCH) {
                 startSearch()
@@ -141,6 +166,16 @@ class MainActivity : AppCompatActivity() {
         tabMyList.setOnClickListener { selectTab(Tab.MY_LIST) }
 
         selectTab(Tab.MOVIES)
+
+        // Indexado del catálogo en segundo plano (reanudable entre arranques).
+        lifecycleScope.launch {
+            CatalogIndexer.ensureIndexed(this@MainActivity) { status ->
+                runOnUiThread {
+                    catalogStatus = status
+                    if (currentTab == Tab.MY_LIST) txtStatus.text = status
+                }
+            }
+        }
     }
 
     override fun onResume() {
@@ -179,6 +214,7 @@ class MainActivity : AppCompatActivity() {
 
         searchRow.isVisible = tab == Tab.MOVIES || tab == Tab.SERIES
         historySection.isVisible = tab == Tab.MY_LIST
+        btnRefreshCatalog.isVisible = tab == Tab.MY_LIST
         recyclerMovies.isVisible = tab != Tab.DOWNLOADS
         recyclerDownloads.isVisible = tab == Tab.DOWNLOADS
         progressSearch.isVisible = false
@@ -320,15 +356,25 @@ class MainActivity : AppCompatActivity() {
         historyAdapter.submit(historyStore.recent(12))
         historySection.isVisible = historyAdapter.itemCount > 0
 
-        txtStatus.text = when {
-            favorites.isEmpty() && historyAdapter.itemCount == 0 ->
-                "Aún no tienes favoritos ni historial."
+        val catalogTotal = runCatching { catalogDb.countTitles() }.getOrDefault(0)
 
-            favorites.isEmpty() ->
-                "Sin favoritos todavía · ${historyAdapter.itemCount} en curso"
+        txtStatus.text = buildString {
+            append(
+                when {
+                    favorites.isEmpty() && historyAdapter.itemCount == 0 ->
+                        "Aún no tienes favoritos ni historial."
 
-            else ->
-                "${favorites.size} favoritos · ${historyAdapter.itemCount} en curso"
+                    favorites.isEmpty() ->
+                        "Sin favoritos todavía · ${historyAdapter.itemCount} en curso"
+
+                    else ->
+                        "${favorites.size} favoritos · ${historyAdapter.itemCount} en curso"
+                }
+            )
+            if (catalogTotal > 0) append(" · catálogo: $catalogTotal títulos")
+        }
+        if (CatalogIndexer.isIndexing && catalogStatus.isNotBlank()) {
+            txtStatus.text = catalogStatus
         }
 
         if (favorites.isEmpty()) {
@@ -364,35 +410,73 @@ class MainActivity : AppCompatActivity() {
         txtStatus.text = getString(R.string.search_searching, raw)
 
         searchJob = lifecycleScope.launch {
-            val apiResults = withContext(Dispatchers.IO) {
-                runCatching { CatalogApi.search(raw) }.getOrDefault(emptyList())
-            }
-
-            val htmlResults = if (apiResults.isEmpty()) {
-                withContext(Dispatchers.IO) {
-                    runCatching { HttpSearchEngine.search(raw) }.getOrDefault(emptyList())
-                }
-            } else {
-                emptyList()
-            }
-
-            val results = when {
-                apiResults.isNotEmpty() -> apiResults
-                htmlResults.isNotEmpty() -> htmlResults
-                else -> withContext(Dispatchers.Main) { domEngine.search(raw) }
-            }
-
             val wanted = if (currentTab == Tab.SERIES) "Serie" else "Película"
-            val filtered = results.filter { it.kind == wanted }
+
+            // 1) Catálogo local: instantáneo y de todas las fuentes indexadas.
+            val local = withContext(Dispatchers.IO) {
+                runCatching { catalogDb.search(raw, 150) }.getOrDefault(emptyList())
+            }.filter { it.kind == wanted }
+
+            var combined = local
+            var usedLive = false
+
+            // 2) Si el catálogo local no tiene suficientes resultados, buscar en vivo.
+            if (local.size < MIN_LOCAL_RESULTS) {
+                usedLive = true
+                val apiResults = withContext(Dispatchers.IO) {
+                    runCatching { CatalogApi.search(raw) }.getOrDefault(emptyList())
+                }
+
+                val htmlResults = if (apiResults.isEmpty()) {
+                    withContext(Dispatchers.IO) {
+                        runCatching { HttpSearchEngine.search(raw) }.getOrDefault(emptyList())
+                    }
+                } else {
+                    emptyList()
+                }
+
+                val live = when {
+                    apiResults.isNotEmpty() -> apiResults
+                    htmlResults.isNotEmpty() -> htmlResults
+                    else -> withContext(Dispatchers.Main) { domEngine.search(raw) }
+                }
+
+                // Etiquetar origen y guardar en el catálogo para próximas búsquedas.
+                val tagged = live.map {
+                    it.copy(
+                        sourceId = SourceRegistry.PELISPLUS.id,
+                        sourceLabel = SourceRegistry.PELISPLUS.label
+                    )
+                }
+                if (tagged.isNotEmpty()) {
+                    val indexed = tagged.map {
+                        IndexedTitle(
+                            sourceId = SourceRegistry.PELISPLUS.id,
+                            title = it.title,
+                            year = it.year,
+                            kind = if (it.kind == "Serie") "serie" else "movie",
+                            url = it.pageUrl,
+                            poster = it.posterUrl
+                        )
+                    }
+                    withContext(Dispatchers.IO) { catalogDb.insertTitles(indexed) }
+                }
+
+                val seen = local.map { it.pageUrl }.toHashSet()
+                combined = local + tagged.filter { seen.add(it.pageUrl) }
+            }
+
+            val filtered = combined.filter { it.kind == wanted }
 
             progressSearch.isVisible = false
             adapter.submit(filtered)
 
             txtStatus.text = when {
-                filtered.isEmpty() && results.isNotEmpty() ->
+                filtered.isEmpty() && combined.isNotEmpty() ->
                     "Sin resultados en ${if (wanted == "Serie") "Series" else "Películas"}."
 
                 filtered.isEmpty() -> "Sin resultados para «$raw»."
+                !usedLive -> "${filtered.size} resultados para «$raw» · catálogo local"
                 else -> "${filtered.size} resultados para «$raw» · toca uno para ver la ficha."
             }
             if (filtered.isEmpty()) {
@@ -448,5 +532,10 @@ class MainActivity : AppCompatActivity() {
             }
         }
         super.onDestroy()
+    }
+
+    private companion object {
+        /** Si el catálogo local da menos resultados que esto, se busca también en vivo. */
+        const val MIN_LOCAL_RESULTS = 8
     }
 }

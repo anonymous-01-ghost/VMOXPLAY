@@ -24,6 +24,24 @@
             tools:ignore="ContentDescription,HardcodedText" />
 
         <TextView
+            android:id="@+id/txtSource"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|start"
+            android:layout_margin="7dp"
+            android:background="@drawable/bg_chip"
+            android:paddingStart="7dp"
+            android:paddingTop="3dp"
+            android:paddingEnd="7dp"
+            android:paddingBottom="3dp"
+            android:textColor="@color/text_primary"
+            android:textSize="8sp"
+            android:textStyle="bold"
+            android:visibility="gone"
+            tools:text="v1"
+            tools:visibility="visible" />
+
+        <TextView
             android:id="@+id/txtKind"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

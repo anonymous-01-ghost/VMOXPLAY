@@ -130,12 +130,17 @@ class DetailActivity : AppCompatActivity() {
     }
 
     private fun bind(data: TitleDetails) {
+        val host = runCatching { android.net.Uri.parse(data.key).host }.getOrNull()
+        val sourceLabel =
+            com.appsmarttechnology.vmoxplay.data.catalog.SourceRegistry.labelOfHost(host)
+
         txtTitle.text = data.title
         txtMeta.text = listOfNotNull(
             data.year,
             data.runtimeMinutes?.let { "$it min" },
             data.rating?.let { "★ $it" },
-            if (data.isSeries) "Serie" else "Película"
+            if (data.isSeries) "Serie" else "Película",
+            sourceLabel?.let { "fuente $it" }
         ).joinToString(" · ")
         txtGenres.text = data.genres.joinToString(" · ")
         txtGenres.isVisible = data.genres.isNotEmpty()

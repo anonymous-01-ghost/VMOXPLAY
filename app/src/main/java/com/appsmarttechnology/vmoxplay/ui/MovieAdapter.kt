@@ -53,11 +53,14 @@ class MovieAdapter(
         private val title: TextView = view.findViewById(R.id.txtTitle)
         private val meta: TextView = view.findViewById(R.id.txtMeta)
         private val kind: TextView = view.findViewById(R.id.txtKind)
+        private val source: TextView = view.findViewById(R.id.txtSource)
 
         fun bind(item: SearchResult) {
             title.text = item.title
             meta.text = listOfNotNull(item.year, item.kind).joinToString(" · ")
             kind.text = item.kind
+            source.text = item.sourceLabel
+            source.visibility = if (item.sourceLabel.isNullOrBlank()) View.GONE else View.VISIBLE
             poster.load(item.posterUrl) {
                 placeholder(R.color.panel_high)
                 error(R.color.panel_high)
