@@ -369,6 +369,34 @@ class PlayerActivity : AppCompatActivity() {
             val params = settingsButton.layoutParams?.let { ViewGroup.LayoutParams(it) }
                 ?: ViewGroup.LayoutParams(dp(48), dp(48))
             parent.addView(more, index, params)
+
+            // Subtítulos y pantalla completa quedan como accesos directos
+            // inmediatamente a la izquierda de ⋮.
+            fun controllerButton(label: String, description: String, onClick: (View) -> Unit) =
+                TextView(this).apply {
+                    text = label
+                    textSize = if (label == "CC") 14f else 23f
+                    gravity = Gravity.CENTER
+                    setTextColor(ContextCompat.getColor(this@PlayerActivity, R.color.text_primary))
+                    contentDescription = description
+                    isClickable = true
+                    isFocusable = true
+                    setBackgroundResource(android.R.drawable.list_selector_background)
+                    setOnClickListener(onClick)
+                    layoutParams = ViewGroup.LayoutParams(dp(48), dp(48))
+                }
+
+            val subtitlesButton = controllerButton("CC", "Subtítulos") {
+                showSubtitleMenu(it)
+            }
+            val fullscreenButton = controllerButton("⛶", "Pantalla completa") {
+                toggleFullscreen()
+            }
+            val moreIndex = parent.indexOfChild(more).coerceAtLeast(0)
+            parent.addView(subtitlesButton, moreIndex)
+            parent.addView(fullscreenButton, moreIndex + 1)
+            btnSubs = subtitlesButton
+            btnFullscreen = fullscreenButton
         } else {
             // Compatibilidad visual si una versión de Media3 no expone exo_settings.
             val params = FrameLayout.LayoutParams(
