@@ -72,11 +72,16 @@ object HtmlSourceEngine {
                 if (!seen.add(pageUrl)) continue
 
                 val image = anchor.selectFirst("img")
-                val title = firstNonBlank(
+                val rawTitle = firstNonBlank(
                     anchor.attr("title"),
                     image?.attr("alt"),
                     anchor.text()
                 ) ?: continue
+                // Algunos sitios anteponen "película", "serie" o "ver" al título.
+                val title = rawTitle
+                    .replace(Regex("^(?:pel[ií]culas?|series?|ver)\\s+", RegexOption.IGNORE_CASE), "")
+                    .trim()
+                    .ifBlank { rawTitle }
 
                 val isSeries = path.contains("serie")
                 results += SearchResult(
@@ -106,6 +111,88 @@ object HtmlSourceEngine {
 
     private fun firstNonBlank(vararg values: String?): String? =
         values.firstOrNull { !it.isNullOrBlank() }?.trim()?.replace(Regex("\\s+"), " ")
+
+    // ------------------------------------------------------------- Reproducción
+
+    /** Un enlace de reproducción encontrado en la ficha. */
+    data class PlaybackCandidate(val url: String, val direct: Boolean)
+
+    /**
+     * Busca en la ficha los enlaces del reproductor.
+     *
+     * - icuevana3 usa una página `/ver.html` con `<source src="…mp4">` (directo).
+     * - cuevana3v expone los embeds en `data-server` (algunos en base64 con `?v=`).
+     */
+    suspend fun playbackCandidates(source: Source, pageUrl: String): List<PlaybackCandidate> =
+        withContext(Dispatchers.IO) {
+            val candidates = LinkedHashSet<PlaybackCandidate>()
+            val playerPage = if (source.domain.contains("icuevana3")) {
+                pageUrl.trimEnd('/') + "/ver.html"
+            } else {
+                pageUrl
+            }
+
+            val html = fetchHtml(playerPage, source)
+            if (html.isBlank()) return@withContext emptyList()
+
+            // 1) Etiquetas <source src="..."> (icuevana3: MP4 directo).
+            Regex("<source[^>]+src=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
+                .findAll(html)
+                .forEach { match ->
+                    val url = match.groupValues[1]
+                    if (isMedia(url)) candidates += PlaybackCandidate(url, true)
+                }
+
+            // 2) Configuración de video.js: player.src({ src: '…' }).
+            Regex("src\\s*:\\s*[\"']([^\"']+\\.(?:mp4|m3u8)[^\"']*)[\"']", RegexOption.IGNORE_CASE)
+                .findAll(html)
+                .forEach { match ->
+                    candidates += PlaybackCandidate(match.groupValues[1], true)
+                }
+
+            // 3) Servidores/embeds de cuevana3v.
+            Regex("data-server=[\"']([^\"']+)[\"']", RegexOption.IGNORE_CASE)
+                .findAll(html)
+                .forEach { match ->
+                    var url = match.groupValues[1]
+                    if (url.isBlank()) return@forEach
+                    val encoded = Regex("[?&]v=([A-Za-z0-9+/=_%-]+)").find(url)
+                        ?.groupValues?.get(1)
+                    if (encoded != null) {
+                        runCatching {
+                            val json = String(
+                                android.util.Base64.decode(
+                                    java.net.URLDecoder.decode(encoded, "UTF-8"),
+                                    android.util.Base64.DEFAULT
+                                )
+                            )
+                            if (json.startsWith("http")) url = json
+                        }
+                    }
+                    candidates += PlaybackCandidate(url, isMedia(url))
+                }
+
+            val list = candidates.toList()
+            Log.d(TAG, "${source.label}: ${list.size} enlaces de reproducción")
+            list
+        }
+
+    private fun isMedia(url: String): Boolean {
+        val lower = url.lowercase()
+        return lower.contains(".m3u8") || lower.contains(".mp4") || lower.contains(".mpd")
+    }
+
+    private fun fetchHtml(url: String, source: Source): String = runCatching {
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", SourceConfig.USER_AGENT)
+            .header("Accept-Language", "es-ES,es;q=0.9")
+            .header("Referer", "https://${source.domain}/")
+            .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) "" else response.body?.string().orEmpty()
+        }
+    }.getOrDefault("")
 
     /** Compara sin acentos ni signos: todas las palabras buscadas deben aparecer. */
     private fun matchesQuery(title: String, query: String): Boolean {

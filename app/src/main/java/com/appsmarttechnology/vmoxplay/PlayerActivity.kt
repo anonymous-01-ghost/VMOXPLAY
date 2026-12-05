@@ -49,6 +49,10 @@ import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.appsmarttechnology.vmoxplay.data.CatalogApi
+import com.appsmarttechnology.vmoxplay.data.catalog.HtmlSourceEngine
+import com.appsmarttechnology.vmoxplay.data.catalog.Source
+import com.appsmarttechnology.vmoxplay.data.catalog.SourceKind
+import com.appsmarttechnology.vmoxplay.data.catalog.SourceRegistry
 import com.appsmarttechnology.vmoxplay.data.DownloadStore
 import com.appsmarttechnology.vmoxplay.data.HistoryEntry
 import com.appsmarttechnology.vmoxplay.data.HistoryStore
@@ -102,6 +106,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private var pageUrl: String = ""
     private var providedPlayerUrl: String? = null
+    private var sourceId: String? = null
     private var historyKey: String = ""
     private var pageTitle: String = ""
     private var subtitle: String = ""
@@ -175,6 +180,7 @@ class PlayerActivity : AppCompatActivity() {
 
         pageUrl = intent.getStringExtra(EXTRA_PAGE_URL).orEmpty()
         providedPlayerUrl = intent.getStringExtra(EXTRA_PLAYER_URL)?.takeIf { it.isNotBlank() }
+        sourceId = intent.getStringExtra(EXTRA_SOURCE_ID)?.takeIf { it.isNotBlank() }
         if (pageUrl.isBlank()) {
             finish()
             return
@@ -875,6 +881,13 @@ class PlayerActivity : AppCompatActivity() {
         handler.removeCallbacks(probeRunnable)
         handler.removeCallbacks(timeoutRunnable)
 
+        // Páginas nuevas (proveedor HTML): su reproductor se resuelve desde la ficha.
+        val htmlSource = SourceRegistry.byId(sourceId)?.takeIf { it.kind == SourceKind.HTML }
+        if (htmlSource != null) {
+            loadHtmlSource(htmlSource)
+            return
+        }
+
         // Si ya tenemos la URL directa del vídeo (descarga offline o enlace resuelto),
         // no hace falta cargar nada en el WebView.
         val directUrl = providedPlayerUrl
@@ -911,12 +924,39 @@ class PlayerActivity : AppCompatActivity() {
         }
     }
 
+    /** Resuelve y reproduce un enlace de una fuente HTML (pelisplusto, icuevana3, cuevana3v). */
+    private fun loadHtmlSource(source: Source) {
+        lifecycleScope.launch {
+            txtLoadingDetail.text = getString(R.string.loading_checking_source)
+            val candidates = withContext(Dispatchers.IO) {
+                runCatching { HtmlSourceEngine.playbackCandidates(source, pageUrl) }
+                    .getOrDefault(emptyList())
+            }
+            if (videoFound || isFinishing || isDestroyed) return@launch
+
+            val direct = candidates.firstOrNull { it.direct }
+            if (direct != null) {
+                Log.d(TAG, "Fuente ${source.label}: directo ${direct.url}")
+                videoFound = true
+                loadingPanel.visibility = View.GONE
+                playNative(direct.url)
+                return@launch
+            }
+
+            val embed = candidates.firstOrNull()?.url
+            val target = embed ?: pageUrl
+            Log.d(TAG, "Fuente ${source.label}: cargar $target")
+            lastLoadedUrl = target
+            loadPage(target, referer = "https://${source.domain}/")
+            scheduleProbes()
+        }
+    }
+
     /**
      * Los reproductores incrustados rechazan la carga directa si no viene de la web.
      * WebView permite enviar cabeceras en la petición principal.
      */
-    private fun loadPage(url: String, referer: String = SourceConfig.BASE_URL + "/") {
-        val headers = mapOf(
+    private fun loadPage(url: String, referer: String = SourceConfig.BASE_URL + "/") {        val headers = mapOf(
             "Referer" to referer,
             "Accept-Language" to "es-ES,es;q=0.9"
         )
@@ -1180,6 +1220,7 @@ class PlayerActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_PAGE_URL = "com.appsmarttechnology.vmoxplay.PAGE_URL"
         const val EXTRA_PLAYER_URL = "com.appsmarttechnology.vmoxplay.PLAYER_URL"
+        const val EXTRA_SOURCE_ID = "com.appsmarttechnology.vmoxplay.SOURCE_ID"
         const val EXTRA_HISTORY_KEY = "com.appsmarttechnology.vmoxplay.HISTORY_KEY"
         const val EXTRA_TITLE = "com.appsmarttechnology.vmoxplay.TITLE"
         const val EXTRA_SUBTITLE = "com.appsmarttechnology.vmoxplay.SUBTITLE"

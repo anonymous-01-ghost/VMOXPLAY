@@ -576,9 +576,20 @@ class MainActivity : AppCompatActivity() {
 
     private fun openDetail(result: SearchResult) {
         val sourceId = result.sourceId
+        val source = SourceRegistry.byId(sourceId)
+        if (source != null && source.kind == SourceKind.HTML) {
+            // Páginas nuevas: de momento se va directo al reproductor nativo.
+            val intent = Intent(this, PlayerActivity::class.java)
+                .putExtra(PlayerActivity.EXTRA_PAGE_URL, result.pageUrl)
+                .putExtra(PlayerActivity.EXTRA_TITLE, result.title)
+                .putExtra(PlayerActivity.EXTRA_POSTER, result.posterUrl.orEmpty())
+                .putExtra(PlayerActivity.EXTRA_SOURCE_ID, source.id)
+            startActivity(intent)
+            return
+        }
+
         if (sourceId != null && sourceId != SourceRegistry.PELISPLUS.id) {
-            // Las páginas nuevas todavía no tienen ficha/reproductor nativo: por ahora
-            // se abren en el navegador del teléfono.
+            // Cualquier otra fuente sin soporte: se abre en el navegador.
             val browser = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(result.pageUrl))
             runCatching { startActivity(browser) }
             return
