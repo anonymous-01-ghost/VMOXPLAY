@@ -322,14 +322,6 @@ class PlayerActivity : AppCompatActivity() {
     private fun setupTools() {
         btnSpeed.text = speedLabel(speed)
 
-        playerView.setControllerVisibilityListener(
-            PlayerView.ControllerVisibilityListener { visibility ->
-                if (videoFound) {
-                    playerTopBar.visibility = visibility
-                }
-            }
-        )
-
         // Las opciones avanzadas se agrupan en ⋮, insertado justo antes del
         // botón de ajustes nativo de Media3.
         installMoreButton()
@@ -655,6 +647,7 @@ class PlayerActivity : AppCompatActivity() {
             playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
             containerParams.height = ViewGroup.LayoutParams.MATCH_PARENT
             playerInfoScroll.visibility = View.GONE
+            playerTopBar.visibility = View.GONE
             btnFullscreen.text = "⤡"
             enterImmersiveMode()
             showNotice("Pantalla completa horizontal")
@@ -663,6 +656,7 @@ class PlayerActivity : AppCompatActivity() {
             playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
             containerParams.height = dp(220)
             playerInfoScroll.visibility = View.VISIBLE
+            playerTopBar.visibility = View.VISIBLE
             btnFullscreen.text = "⛶"
             WindowCompat.setDecorFitsSystemWindows(window, true)
             showSystemBars()
