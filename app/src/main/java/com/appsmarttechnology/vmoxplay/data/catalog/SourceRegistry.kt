@@ -26,6 +26,8 @@ data class Source(
     val kind: SourceKind,
     val searchPath: String = "/?s=",
     val detailPaths: List<String> = listOf("/pelicula/", "/serie/"),
+    /** El vídeo solo se puede ver pasando por la página (su player no es extraíble). */
+    val webPlayer: Boolean = false,
     val enabled: Boolean = true,
     /** Solo se consulta cuando se ha verificado que la página carga y busca bien. */
     val verified: Boolean = false
@@ -40,6 +42,19 @@ object SourceRegistry {
         name = "PelisPlus",
         domain = "pelisplustv.online",
         kind = SourceKind.PELISPLUS,
+        verified = true
+    )
+
+    /** Pluto TV (servicio oficial gratuito): búsqueda por HTML y player en WebView. */
+    val PLUTO = Source(
+        id = "ptv",
+        label = "PTV",
+        name = "Pluto TV",
+        domain = "pluto.tv",
+        kind = SourceKind.HTML,
+        searchPath = "/latam/search?q=",
+        detailPaths = listOf("/latam/movies/", "/latam/shows/"),
+        webPlayer = true,
         verified = true
     )
 
@@ -80,7 +95,7 @@ object SourceRegistry {
     )
 
     /** Fuentes activas. */
-    val all: List<Source> = listOf(PELISPLUS) + HTML_SOURCES + PENDING_SOURCES
+    val all: List<Source> = listOf(PELISPLUS) + HTML_SOURCES + listOf(PLUTO) + PENDING_SOURCES
 
     /** Páginas que de verdad se consultan al buscar (verificadas). */
     val searchable: List<Source> = all.filter { it.enabled && it.verified }

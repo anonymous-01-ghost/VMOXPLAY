@@ -32,6 +32,7 @@ import com.appsmarttechnology.vmoxplay.data.catalog.CatalogDb
 import com.appsmarttechnology.vmoxplay.data.catalog.CatalogIndexer
 import com.appsmarttechnology.vmoxplay.data.catalog.HtmlSourceEngine
 import com.appsmarttechnology.vmoxplay.data.catalog.IndexedTitle
+import com.appsmarttechnology.vmoxplay.data.catalog.PlutoEngine
 import com.appsmarttechnology.vmoxplay.data.catalog.SourceKind
 import com.appsmarttechnology.vmoxplay.data.catalog.SourceRegistry
 import com.appsmarttechnology.vmoxplay.data.catalog.WebSourceEngine
@@ -505,18 +506,29 @@ class MainActivity : AppCompatActivity() {
         if (extra.isEmpty()) return
         var added = 0
 
-        // 1) Páginas HTML: rápidas y en paralelo.
-        val htmlSources = extra.filter { it.kind == SourceKind.HTML }
-        if (htmlSources.isNotEmpty()) {
+        // 1) Páginas HTML (y Pluto por su API): rápidas y en paralelo.
+        val htmlSources = extra.filter {
+            it.kind == SourceKind.HTML && it.id != SourceRegistry.PLUTO.id
+        }
+        val plutoSources = extra.filter { it.id == SourceRegistry.PLUTO.id }
+        if (htmlSources.isNotEmpty() || plutoSources.isNotEmpty()) {
             txtStatus.text = "Buscando en otras páginas…"
             val found = coroutineScope {
-                htmlSources.map { source ->
+                val htmlJobs = htmlSources.map { source ->
                     async {
                         runCatching { HtmlSourceEngine.search(source, query) }
                             .getOrDefault(emptyList())
                             .filter { it.kind == wanted }
                     }
-                }.awaitAll().flatten()
+                }
+                val plutoJobs = plutoSources.map { source ->
+                    async {
+                        runCatching { PlutoEngine.search(source, query) }
+                            .getOrDefault(emptyList())
+                            .filter { it.kind == wanted }
+                    }
+                }
+                (htmlJobs + plutoJobs).awaitAll().flatten()
             }
             android.util.Log.d(
                 "VMOXHtml",

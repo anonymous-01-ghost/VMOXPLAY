@@ -27,9 +27,9 @@ import kotlin.coroutines.resume
 class WebSourceEngine(private val webView: WebView) {
 
     @SuppressLint("SetJavaScriptEnabled")
-    suspend fun search(source: Source, query: String, timeoutMs: Long = 12_000): List<SearchResult> {
+    suspend fun search(source: Source, query: String, timeoutMs: Long = 14_000): List<SearchResult> {
         val encoded = URLEncoder.encode(query, "UTF-8")
-        val url = "https://${source.domain}/search?keyword=$encoded"
+        val url = "https://${source.domain}${source.searchPath}$encoded"
 
         webView.settings.javaScriptEnabled = true
         webView.settings.domStorageEnabled = true
@@ -40,12 +40,16 @@ class WebSourceEngine(private val webView: WebView) {
             return emptyList()
         }
 
-        // React pinta los resultados después del onPageFinished.
-        delay(3_000)
+        // La página pinta los resultados con JavaScript después del onPageFinished.
+        delay(4_000)
 
-        val raw = awaitJavascript(EXTRACT_JS) ?: return emptyList()
+        val script = EXTRACT_JS.replace(
+            "__PATHS__",
+            org.json.JSONArray(source.detailPaths).toString()
+        )
+        val raw = awaitJavascript(script) ?: return emptyList()
         Log.d(TAG, "${source.label}: JS -> ${raw.take(200)}")
-        return parse(raw, source)
+        return parse(raw, source, query)
     }
 
     private suspend fun loadAndWait(url: String, timeoutMs: Long): Boolean =
@@ -80,7 +84,11 @@ class WebSourceEngine(private val webView: WebView) {
             }
         }
 
-    private fun parse(rawJsValue: String, source: Source): List<SearchResult> {
+    private fun parse(
+        rawJsValue: String,
+        source: Source,
+        query: String? = null
+    ): List<SearchResult> {
         val jsonText = runCatching {
             if (rawJsValue.startsWith("\"")) {
                 (JSONTokener(rawJsValue).nextValue() as? String) ?: ""
@@ -107,9 +115,17 @@ class WebSourceEngine(private val webView: WebView) {
         for (index in 0 until array.length()) {
             val item = array.optJSONObject(index) ?: continue
             val url = item.optString("u")
-            val title = item.optString("t").trim()
-            if (url.isBlank() || title.isBlank()) continue
-            val isSeries = url.lowercase().let { it.contains("/tv/") || it.contains("/serie") }
+            val rawTitle = item.optString("t").trim()
+            if (url.isBlank() || rawTitle.isBlank()) continue
+            val title = rawTitle
+                .replace(Regex("^(?:pel[ií]culas?|series?|ver)\\s+", RegexOption.IGNORE_CASE), "")
+                .trim()
+                .ifBlank { rawTitle }
+            if (query != null && !matchesQuery(title, query)) continue
+            val lowerUrl = url.lowercase()
+            val isSeries = lowerUrl.contains("/tv/") ||
+                lowerUrl.contains("/serie") ||
+                lowerUrl.contains("/shows/")
             val year = Regex("(19|20)\\d{2}").find(title)?.value
             results += SearchResult(
                 title = title,
@@ -124,23 +140,44 @@ class WebSourceEngine(private val webView: WebView) {
         return results
     }
 
+    private fun matchesQuery(title: String, query: String): Boolean {
+        val haystack = java.text.Normalizer
+            .normalize(title.lowercase(), java.text.Normalizer.Form.NFD)
+            .replace(Regex("[\\p{InCombiningDiacriticalMarks}]"), "")
+            .replace(Regex("[^a-z0-9 ]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        val words = java.text.Normalizer
+            .normalize(query.lowercase(), java.text.Normalizer.Form.NFD)
+            .replace(Regex("[\\p{InCombiningDiacriticalMarks}]"), "")
+            .replace(Regex("[^a-z0-9 ]"), " ")
+            .split(' ')
+            .filter { it.length >= 2 }
+        if (words.isEmpty()) return true
+        return words.all { haystack.contains(it) }
+    }
+
     private companion object {
         const val TAG = "VMOXWeb"
 
-        /** Lee las tarjetas de resultado y, de paso, el estado de la página. */
+        /** Lee las tarjetas de resultado según los [Source.detailPaths] de cada página. */
         const val EXTRACT_JS = """
             (function(){
+              var paths=__PATHS__;
               var out=[];
               var seen={};
-              var links=document.querySelectorAll('a[href*="/detail/"]');
+              var links=document.querySelectorAll('a[href]');
               for(var i=0;i<links.length;i++){
                 var a=links[i];
                 var href=a.href;
                 if(!href||seen[href])continue;
+                var matched=false;
+                for(var p=0;p<paths.length;p++){if(href.indexOf(paths[p])>=0){matched=true;break;}}
+                if(!matched)continue;
                 seen[href]=1;
-                var title=(a.getAttribute('title')||a.innerText||'').replace(/\s+/g,' ').trim();
-                if(!title)continue;
                 var img=a.querySelector('img');
+                var title=(a.getAttribute('aria-label')||a.getAttribute('title')||(img&&img.getAttribute('alt'))||a.innerText||'').replace(/\s+/g,' ').trim();
+                if(!title)continue;
                 var poster=img?(img.getAttribute('data-src')||img.getAttribute('data-original')||img.src||''):'';
                 out.push({u:href,t:title,p:poster});
                 if(out.length>=40)break;

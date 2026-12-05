@@ -881,8 +881,15 @@ class PlayerActivity : AppCompatActivity() {
         handler.removeCallbacks(probeRunnable)
         handler.removeCallbacks(timeoutRunnable)
 
+        // Fuentes cuyo vídeo solo se puede ver pasando por su página (p. ej. Pluto TV).
+        val activeSource = SourceRegistry.byId(sourceId)
+        if (activeSource != null && activeSource.webPlayer) {
+            loadWebPlayerSource(activeSource)
+            return
+        }
+
         // Páginas nuevas (proveedor HTML): su reproductor se resuelve desde la ficha.
-        val htmlSource = SourceRegistry.byId(sourceId)?.takeIf { it.kind == SourceKind.HTML }
+        val htmlSource = activeSource?.takeIf { it.kind == SourceKind.HTML }
         if (htmlSource != null) {
             loadHtmlSource(htmlSource)
             return
@@ -950,6 +957,29 @@ class PlayerActivity : AppCompatActivity() {
             loadPage(target, referer = "https://${source.domain}/")
             scheduleProbes()
         }
+    }
+
+    /**
+     * Pluto TV: su player solo se puede ver cargando la página. Se pulsa "play" con
+     * JavaScript y el sniffer captura el HLS que reproduce el propio reproductor.
+     */
+    private fun loadWebPlayerSource(source: Source) {
+        Log.d(TAG, "Fuente ${source.label}: cargando página $pageUrl")
+        txtLoadingDetail.text = getString(R.string.loading_embedded_player)
+        lastLoadedUrl = pageUrl
+        loadPage(pageUrl, referer = "https://${source.domain}/")
+        scheduleProbes()
+        pressPlayRepeatedly(attempts = 12)
+    }
+
+    private fun pressPlayRepeatedly(attempts: Int) {
+        if (videoFound || attempts <= 0 || isFinishing || isDestroyed) return
+        runCatching {
+            webView.evaluateJavascript(CLICK_PLAY_JS) { result ->
+                Log.d(TAG, "press-play -> $result")
+            }
+        }
+        handler.postDelayed({ pressPlayRepeatedly(attempts - 1) }, 2_500)
     }
 
     /**
@@ -1218,6 +1248,20 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     companion object {
+        /** Intenta arrancar el reproductor de la página (Pluto TV y similares). */
+        private const val CLICK_PLAY_JS = """
+            (function(){
+              try{
+                var v=document.querySelector('video');
+                if(v){v.muted=false;var p=v.play();if(p&&p.catch)p.catch(function(){});return 'video';}
+                var sels=['button[aria-label*="eproducir" i]','button[aria-label*="Play" i]','[data-testid*="play" i]','[class*="play-button" i]','[class*="playButton" i]','button[class*="play" i]'];
+                for(var i=0;i<sels.length;i++){var el=document.querySelector(sels[i]);if(el){el.click();return 'click';}}
+                var all=document.querySelectorAll('button');
+                for(var j=0;j<all.length;j++){var t=(all[j].innerText||'').toLowerCase();if(t.indexOf('reproducir')>=0||t.indexOf('play')>=0){all[j].click();return 'text';}}
+                return 'none';
+              }catch(e){return 'err';}
+            })()
+        """
         const val EXTRA_PAGE_URL = "com.appsmarttechnology.vmoxplay.PAGE_URL"
         const val EXTRA_PLAYER_URL = "com.appsmarttechnology.vmoxplay.PLAYER_URL"
         const val EXTRA_SOURCE_ID = "com.appsmarttechnology.vmoxplay.SOURCE_ID"

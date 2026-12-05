@@ -47,16 +47,18 @@ object HtmlSourceEngine {
 
             Log.d(TAG, "${source.label}: ${html.length} bytes desde $url")
             if (html.isBlank()) return@withContext emptyList()
-            val parsed = parse(source, html, url)
-            // Muchos buscadores muestran además "últimas películas" o menús: se descartan
-            // las fichas cuyo título no tenga que ver con lo buscado.
-            val matched = parsed.filter { matchesQuery(it.title, query) }
-            Log.d(TAG, "${source.label}: ${matched.size}/${parsed.size} coinciden con «$query»")
+            val matched = parse(source, html, url, query)
+            Log.d(TAG, "${source.label}: ${matched.size} coinciden con «$query»")
             matched
         }
 
     /** Extrae las fichas cuyo enlace contiene alguno de los [Source.detailPaths]. */
-    fun parse(source: Source, html: String, baseUrl: String): List<SearchResult> {
+    fun parse(
+        source: Source,
+        html: String,
+        baseUrl: String,
+        query: String? = null
+    ): List<SearchResult> {
         val document = Jsoup.parse(html, baseUrl)
         val results = ArrayList<SearchResult>()
         val seen = HashSet<String>()
@@ -82,6 +84,10 @@ object HtmlSourceEngine {
                     .replace(Regex("^(?:pel[ií]culas?|series?|ver)\\s+", RegexOption.IGNORE_CASE), "")
                     .trim()
                     .ifBlank { rawTitle }
+
+                // Se filtra mientras se recorre: así el límite no se llena con
+                // "recomendados" que aparecen antes que los resultados reales.
+                if (query != null && !matchesQuery(title, query)) continue
 
                 val isSeries = path.contains("serie")
                 results += SearchResult(
