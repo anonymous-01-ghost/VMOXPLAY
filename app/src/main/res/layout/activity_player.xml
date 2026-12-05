@@ -237,6 +237,7 @@
                     tools:visibility="visible">
 
                     <TextView
+                        android:id="@+id/txtRelatedTitle"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="Películas similares"
