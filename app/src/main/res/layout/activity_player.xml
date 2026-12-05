@@ -27,13 +27,6 @@
                 app:show_buffering="when_playing"
                 app:use_controller="true" />
 
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="92dp"
-                android:layout_gravity="top"
-                android:background="@drawable/bg_player_top_scrim"
-                android:importantForAccessibility="no" />
-
             <LinearLayout
                 android:id="@+id/playerTopBar"
                 android:layout_width="match_parent"
