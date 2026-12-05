@@ -267,7 +267,7 @@ class PlayerActivity : AppCompatActivity() {
         txtPlayerSubtitle.text = subtitle.ifBlank { "Reproductor" }
         txtInfoTitle.text = pageTitle.ifBlank { "VMOX PLAY" }
         txtInfoSubtitle.text = subtitle.ifBlank { "Reproducción en VMOX PLAY" }
-        btnPlayerBack.setOnClickListener { finish() }
+        btnPlayerBack.setOnClickListener { if (isFullscreen) toggleFullscreen() else finish() }
 
         historyStore = HistoryStore(this)
         speed = prefs().getFloat(KEY_SPEED, 1f)
@@ -365,7 +365,7 @@ class PlayerActivity : AppCompatActivity() {
         popup.menu.add(Menu.NONE, 2, 1, "Velocidad")
         popup.menu.add(Menu.NONE, 3, 2, "Audio")
         popup.menu.add(Menu.NONE, 4, 3, "Subtítulos")
-        popup.menu.add(Menu.NONE, 5, 4, "Pantalla completa")
+        popup.menu.add(Menu.NONE, 5, 4, if (isFullscreen) "Salir de pantalla completa" else "Pantalla completa")
         popup.menu.add(Menu.NONE, 6, 5, "Descargar")
         if (packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
             popup.menu.add(Menu.NONE, 7, 6, "Ventana flotante")
@@ -1574,6 +1574,15 @@ class PlayerActivity : AppCompatActivity() {
     private fun prefs() = getSharedPreferences("vmox_player_prefs", MODE_PRIVATE)
 
     // ---------------------------------------------------------------- Ciclo de vida
+
+    @Deprecated("Deprecated in Android; use the back dispatcher in new activities.")
+    override fun onBackPressed() {
+        if (isFullscreen) {
+            toggleFullscreen()
+            return
+        }
+        super.onBackPressed()
+    }
 
     override fun onStart() {
         super.onStart()
