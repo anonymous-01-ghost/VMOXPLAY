@@ -36,6 +36,7 @@ import kotlinx.coroutines.withContext
  * Película: sinopsis, reparto y botón de reproducción (con "reanudar" si hay historial).
  * Serie: selector de temporadas y listado de episodios con su enlace de reproductor.
  */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class DetailActivity : AppCompatActivity() {
 
     companion object {
@@ -120,8 +121,7 @@ class DetailActivity : AppCompatActivity() {
             detailProgress.isVisible = false
             if (loaded == null) {
                 txtDetailError.isVisible = true
-                txtDetailError.text =
-                    "No se pudo cargar la ficha. Comprueba tu conexión e inténtalo de nuevo."
+                txtDetailError.text = getString(R.string.detail_error)
                 return@launch
             }
             details = loaded

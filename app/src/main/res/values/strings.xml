@@ -4,4 +4,19 @@
     <string name="search_hint">Escribe una película o pega una URL…</string>
     <string name="search_action">Buscar</string>
     <string name="loading_video">Buscando el vídeo…</string>
+
+    <!-- Portada -->
+    <string name="catalog_movies">Películas del catálogo</string>
+    <string name="catalog_series">Series del catálogo</string>
+    <string name="catalog_error">No se pudo cargar el catálogo. Inténtalo de nuevo.</string>
+    <string name="search_empty_query">Escribe el nombre de una película o serie.</string>
+    <string name="search_searching">Buscando «%1$s»…</string>
+
+    <!-- Ficha -->
+    <string name="detail_error">No se pudo cargar la ficha. Comprueba tu conexión e inténtalo de nuevo.</string>
+
+    <!-- Reproductor -->
+    <string name="quality_auto">Auto</string>
+    <string name="quality_format">%1$dp</string>
+    <string name="loading_embedded_player">Accediendo al reproductor incrustado…</string>
 </resources>

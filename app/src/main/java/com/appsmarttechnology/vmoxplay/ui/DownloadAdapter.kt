@@ -12,6 +12,7 @@ import com.appsmarttechnology.vmoxplay.R
 import com.appsmarttechnology.vmoxplay.data.DownloadStore
 
 /** Lista de descargas offline con su progreso. */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class DownloadAdapter(
     private val onPlay: (DownloadStore.Entry) -> Unit,
     private val onDelete: (DownloadStore.Entry) -> Unit

@@ -39,6 +39,7 @@ import kotlinx.coroutines.withContext
 /**
  * Portada con tres secciones: Películas, Series y Mi lista (continuar viendo + favoritos).
  */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class MainActivity : AppCompatActivity() {
 
     private enum class Tab { MOVIES, SERIES, DOWNLOADS, MY_LIST }
@@ -105,7 +106,6 @@ class MainActivity : AppCompatActivity() {
         adapter = MovieAdapter(::openDetail)
         recyclerMovies.layoutManager = GridLayoutManager(this, 3)
         recyclerMovies.adapter = adapter
-        recyclerMovies.setHasFixedSize(true)
 
         historyAdapter = HistoryAdapter(::openHistoryEntry)
         recyclerHistory.layoutManager =
@@ -187,12 +187,12 @@ class MainActivity : AppCompatActivity() {
 
         when (tab) {
             Tab.MOVIES -> {
-                txtStatus.text = "Películas del catálogo"
+                txtStatus.text = getString(R.string.catalog_movies)
                 loadCatalog("movie", reset = true)
             }
 
             Tab.SERIES -> {
-                txtStatus.text = "Series del catálogo"
+                txtStatus.text = getString(R.string.catalog_series)
                 loadCatalog("serie", reset = true)
             }
 
@@ -291,7 +291,7 @@ class MainActivity : AppCompatActivity() {
 
             if (result == null || result.items.isEmpty()) {
                 if (reset) {
-                    txtStatus.text = "No se pudo cargar el catálogo. Inténtalo de nuevo."
+                    txtStatus.text = getString(R.string.catalog_error)
                     showEmpty("No hay contenido disponible ahora mismo.")
                 }
                 return@launch
@@ -343,7 +343,7 @@ class MainActivity : AppCompatActivity() {
     private fun startSearch() {
         val raw = inputQuery.text.toString().trim()
         if (raw.isEmpty()) {
-            txtStatus.text = "Escribe el nombre de una película o serie."
+            txtStatus.text = getString(R.string.search_empty_query)
             return
         }
 
@@ -361,7 +361,7 @@ class MainActivity : AppCompatActivity() {
         nextPage = null
         progressSearch.isVisible = true
         txtEmpty.isVisible = false
-        txtStatus.text = "Buscando «$raw»…"
+        txtStatus.text = getString(R.string.search_searching, raw)
 
         searchJob = lifecycleScope.launch {
             val apiResults = withContext(Dispatchers.IO) {

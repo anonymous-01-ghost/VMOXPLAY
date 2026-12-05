@@ -120,6 +120,11 @@ class PlayerActivity : AppCompatActivity() {
     private var isFullscreen = false
     private var currentVideoUrl: String? = null
     private var currentVideoHeaders: Map<String, String> = emptyMap()
+    /** Cabeceras reales que el WebView iba a enviar al pedir el vídeo (clave para evitar el 403). */
+    @Volatile
+    private var capturedVideoHeaders: Map<String, String> = emptyMap()
+    private var playbackAttempt = 0
+    private var lastPlayedVideoUrl: String? = null
     private var orientationBeforePip = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
 
     // Siguiente episodio (autoplay)
@@ -258,12 +263,12 @@ class PlayerActivity : AppCompatActivity() {
         if (height == null) {
             builder.setMaxVideoSize(Int.MAX_VALUE, Int.MAX_VALUE)
             builder.setMinVideoSize(0, 0)
-            btnQuality.text = "Auto"
+            btnQuality.text = getString(R.string.quality_auto)
             showNotice("Calidad automática")
         } else {
             builder.setMaxVideoSize(Int.MAX_VALUE, height)
             builder.setMinVideoSize(1, height)
-            btnQuality.text = "${height}p"
+            btnQuality.text = getString(R.string.quality_format, height)
             showNotice("Calidad: ${height}p")
         }
         player.trackSelectionParameters = builder.build()
@@ -593,7 +598,19 @@ class PlayerActivity : AppCompatActivity() {
                 override fun onPlayerError(error: PlaybackException) {
                     if (isFinishing) return
                     Log.w(TAG, "Error de reproducción: ${error.errorCodeName}", error)
-                    fail("No se pudo reproducir esta fuente (${error.errorCodeName}).\n\nPrueba a recargar la ficha o abre la página en el navegador.")
+                    val httpCode = (error.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)
+                        ?.responseCode
+                    val videoUrl = lastPlayedVideoUrl
+                    // Muchos CDN rechazan al reproductor nativo si no repite el Referer/Origin
+                    // exactos del navegador. Si falla con 403, se reintenta con el Referer del sitio.
+                    if (httpCode == 403 && playbackAttempt == 0 && videoUrl != null) {
+                        playbackAttempt = 1
+                        Log.w(TAG, "403 con cabeceras del navegador; reintentando con Referer del sitio")
+                        playNative(videoUrl, fallbackToSiteReferer = true)
+                        return
+                    }
+                    val detail = if (httpCode != null) " · HTTP $httpCode" else ""
+                    fail("No se pudo reproducir esta fuente (${error.errorCodeName}$detail).\n\nPrueba a recargar la ficha o abre la página en el navegador.")
                 }
 
                 override fun onTracksChanged(tracks: Tracks) {
@@ -622,21 +639,56 @@ class PlayerActivity : AppCompatActivity() {
         videoHeights = heights.sortedDescending()
     }
 
-    private fun playNative(videoUrl: String) {
-        val currentUrl = webView.url ?: lastLoadedUrl ?: pageUrl
-        val referer = SourceConfig.refererFor(currentUrl)
-        val cookie = runCatching { CookieManager.getInstance().getCookie(videoUrl) }.getOrNull()
+    /**
+     * Reproduce la URL pescada.
+     *
+     * Lo importante es repetir las cabeceras que el WebView habría enviado: muchos CDN
+     * (sobre todo los que usan tokens `pg`/`pt`) devuelven 403 si cambia el User-Agent,
+     * el Referer, el Origin o faltan las `sec-fetch-*`.
+     */
+    private fun playNative(videoUrl: String, fallbackToSiteReferer: Boolean = false) {
+        lastPlayedVideoUrl = videoUrl
+        val pageReferer = SourceConfig.refererFor(webView.url ?: lastLoadedUrl ?: pageUrl)
+        val headers = LinkedHashMap<String, String>()
 
-        val headers = buildMap {
-            put("User-Agent", SourceConfig.USER_AGENT)
-            put("Referer", referer)
-            put("Origin", referer.removeSuffix("/"))
-            put("Accept", "*/*")
-            if (!cookie.isNullOrBlank()) put("Cookie", cookie)
+        // 1) Cabeceras reales del navegador (las captura shouldInterceptRequest).
+        capturedVideoHeaders.forEach { (key, value) ->
+            val lower = key.lowercase()
+            if (lower == "host" || lower == "connection" || lower == "range" ||
+                lower == "accept-encoding" || lower == "content-length" || lower == "cookie"
+            ) {
+                return@forEach
+            }
+            headers[key] = value
         }
 
+        // 2) Valores imprescindibles si el navegador no los mandó.
+        if (headers.keys.none { it.equals("User-Agent", true) }) {
+            headers["User-Agent"] = webView.settings.userAgentString
+        }
+        if (fallbackToSiteReferer) {
+            // Variante 2: Referer completo del documento y sin Origin.
+            headers["Referer"] = webView.url ?: pageReferer
+            headers.keys.filter { it.equals("Origin", true) }.forEach { headers.remove(it) }
+        } else {
+            if (headers.keys.none { it.equals("Referer", true) }) {
+                headers["Referer"] = pageReferer
+            }
+            if (headers.keys.none { it.equals("Origin", true) }) {
+                headers["Origin"] = pageReferer.removeSuffix("/")
+            }
+        }
+        if (headers.keys.none { it.equals("Accept", true) }) {
+            headers["Accept"] = "*/*"
+        }
+        val cookie = runCatching { CookieManager.getInstance().getCookie(videoUrl) }.getOrNull()
+        if (!cookie.isNullOrBlank()) headers["Cookie"] = cookie
+
+        val userAgent = headers["User-Agent"] ?: SourceConfig.USER_AGENT
+        Log.d(TAG, "Cabeceras de reproducción: ${headers.keys} (fallback=$fallbackToSiteReferer)")
+
         val upstreamFactory = DefaultHttpDataSource.Factory()
-            .setUserAgent(SourceConfig.USER_AGENT)
+            .setUserAgent(userAgent)
             .setDefaultRequestProperties(headers)
             .setAllowCrossProtocolRedirects(true)
             .setConnectTimeoutMs(15_000)
@@ -719,6 +771,10 @@ class PlayerActivity : AppCompatActivity() {
                     Log.d(TAG, "Vídeo detectado: $url")
                 }
                 if (!request.isForMainFrame && isVideoUrl(url)) {
+                    // Guardamos las cabeceras exactas del navegador para repetirlas en ExoPlayer:
+                    // los CDN con token devuelven 403 si el Referer/Origin/UA no coinciden.
+                    capturedVideoHeaders = HashMap(request.requestHeaders)
+                    Log.d(TAG, "Cabeceras capturadas del WebView: ${request.requestHeaders.keys}")
                     runOnUiThread { onVideoDetected(url) }
                     // Corta la descarga en el WebView: el vídeo lo carga ExoPlayer.
                     return WebResourceResponse(
@@ -784,6 +840,8 @@ class PlayerActivity : AppCompatActivity() {
         videoFound = false
         iframeHops = 0
         probeAttempts = 0
+        playbackAttempt = 0
+        capturedVideoHeaders = emptyMap()
         resumeOnStart = false
         nextCountdown = 0
         handler.removeCallbacks(nextRunnable)
@@ -793,7 +851,7 @@ class PlayerActivity : AppCompatActivity() {
         errorPanel.visibility = View.GONE
         loadingPanel.visibility = View.VISIBLE
         playerTools.visibility = View.GONE
-        btnQuality.text = "Auto"
+        btnQuality.text = getString(R.string.quality_auto)
 
         handler.removeCallbacks(probeRunnable)
         handler.removeCallbacks(timeoutRunnable)
@@ -855,6 +913,7 @@ class PlayerActivity : AppCompatActivity() {
         if (videoFound || isFinishing) return
         if (!isVideoUrl(url)) return
         videoFound = true
+        playbackAttempt = 0
 
         handler.removeCallbacks(probeRunnable)
         handler.removeCallbacks(timeoutRunnable)
@@ -902,7 +961,7 @@ class PlayerActivity : AppCompatActivity() {
         if (sameHost(target, pageUrl)) return
         iframeHops += 1
         Log.d(TAG, "IFRAME hop $iframeHops -> $target")
-        txtLoadingDetail.text = "Accediendo al reproductor incrustado…"
+        txtLoadingDetail.text = getString(R.string.loading_embedded_player)
         loadPage(target, lastLoadedUrl ?: pageUrl)
     }
 
