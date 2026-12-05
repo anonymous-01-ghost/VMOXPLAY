@@ -47,7 +47,12 @@ object HtmlSourceEngine {
 
             Log.d(TAG, "${source.label}: ${html.length} bytes desde $url")
             if (html.isBlank()) return@withContext emptyList()
-            parse(source, html, url)
+            val parsed = parse(source, html, url)
+            // Muchos buscadores muestran además "últimas películas" o menús: se descartan
+            // las fichas cuyo título no tenga que ver con lo buscado.
+            val matched = parsed.filter { matchesQuery(it.title, query) }
+            Log.d(TAG, "${source.label}: ${matched.size}/${parsed.size} coinciden con «$query»")
+            matched
         }
 
     /** Extrae las fichas cuyo enlace contiene alguno de los [Source.detailPaths]. */
@@ -101,4 +106,19 @@ object HtmlSourceEngine {
 
     private fun firstNonBlank(vararg values: String?): String? =
         values.firstOrNull { !it.isNullOrBlank() }?.trim()?.replace(Regex("\\s+"), " ")
+
+    /** Compara sin acentos ni signos: todas las palabras buscadas deben aparecer. */
+    private fun matchesQuery(title: String, query: String): Boolean {
+        val haystack = normalize(title)
+        val words = normalize(query).split(' ').filter { it.length >= 2 }
+        if (words.isEmpty()) return true
+        return words.all { haystack.contains(it) }
+    }
+
+    private fun normalize(text: String): String =
+        java.text.Normalizer.normalize(text.lowercase(), java.text.Normalizer.Form.NFD)
+            .replace(Regex("[\\p{InCombiningDiacriticalMarks}]"), "")
+            .replace(Regex("[^a-z0-9 ]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
 }
