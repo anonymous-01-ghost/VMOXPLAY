@@ -19,4 +19,5 @@
     <string name="quality_auto">Auto</string>
     <string name="quality_format">%1$dp</string>
     <string name="loading_embedded_player">Accediendo al reproductor incrustado…</string>
+    <string name="loading_checking_source">Comprobando la fuente…</string>
 </resources>

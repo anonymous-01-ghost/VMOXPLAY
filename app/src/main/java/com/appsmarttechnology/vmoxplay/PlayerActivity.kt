@@ -123,8 +123,13 @@ class PlayerActivity : AppCompatActivity() {
     /** Cabeceras reales que el WebView iba a enviar al pedir el vídeo (clave para evitar el 403). */
     @Volatile
     private var capturedVideoHeaders: Map<String, String> = emptyMap()
+    /** Si las cabeceras capturadas vienen de un GET real (y no de un preflight). */
+    @Volatile
+    private var capturedFromGet = false
     private var playbackAttempt = 0
     private var lastPlayedVideoUrl: String? = null
+    /** Cabeceras elegidas tras probar variantes contra el CDN (si alguna responde 2xx). */
+    private var chosenHeaders: Map<String, String>? = null
     private var orientationBeforePip = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
 
     // Siguiente episodio (autoplay)
@@ -651,41 +656,47 @@ class PlayerActivity : AppCompatActivity() {
         val pageReferer = SourceConfig.refererFor(webView.url ?: lastLoadedUrl ?: pageUrl)
         val headers = LinkedHashMap<String, String>()
 
-        // 1) Cabeceras reales del navegador (las captura shouldInterceptRequest).
-        capturedVideoHeaders.forEach { (key, value) ->
-            val lower = key.lowercase()
-            if (lower == "host" || lower == "connection" || lower == "range" ||
-                lower == "accept-encoding" || lower == "content-length" || lower == "cookie"
-            ) {
-                return@forEach
-            }
-            headers[key] = value
-        }
-
-        // 2) Valores imprescindibles si el navegador no los mandó.
-        if (headers.keys.none { it.equals("User-Agent", true) }) {
-            headers["User-Agent"] = webView.settings.userAgentString
-        }
-        if (fallbackToSiteReferer) {
-            // Variante 2: Referer completo del documento y sin Origin.
-            headers["Referer"] = webView.url ?: pageReferer
-            headers.keys.filter { it.equals("Origin", true) }.forEach { headers.remove(it) }
+        val winning = chosenHeaders
+        if (winning != null && !fallbackToSiteReferer) {
+            // Combinación que el CDN aceptó en la prueba previa: se usa tal cual.
+            headers.putAll(winning)
         } else {
-            if (headers.keys.none { it.equals("Referer", true) }) {
-                headers["Referer"] = pageReferer
+            // 1) Cabeceras reales del navegador (las captura shouldInterceptRequest).
+            capturedVideoHeaders.forEach { (key, value) ->
+                val lower = key.lowercase()
+                if (lower == "host" || lower == "connection" || lower == "range" ||
+                    lower == "accept-encoding" || lower == "content-length" || lower == "cookie"
+                ) {
+                    return@forEach
+                }
+                headers[key] = value
             }
-            if (headers.keys.none { it.equals("Origin", true) }) {
-                headers["Origin"] = pageReferer.removeSuffix("/")
+
+            // 2) Valores imprescindibles si el navegador no los mandó.
+            if (headers.keys.none { it.equals("User-Agent", true) }) {
+                headers["User-Agent"] = webView.settings.userAgentString
             }
+            if (fallbackToSiteReferer) {
+                // Variante 2: Referer completo del documento y sin Origin.
+                headers["Referer"] = webView.url ?: pageReferer
+                headers.keys.filter { it.equals("Origin", true) }.forEach { headers.remove(it) }
+            } else {
+                if (headers.keys.none { it.equals("Referer", true) }) {
+                    headers["Referer"] = pageReferer
+                }
+                if (headers.keys.none { it.equals("Origin", true) }) {
+                    headers["Origin"] = pageReferer.removeSuffix("/")
+                }
+            }
+            if (headers.keys.none { it.equals("Accept", true) }) {
+                headers["Accept"] = "*/*"
+            }
+            val cookie = runCatching { CookieManager.getInstance().getCookie(videoUrl) }.getOrNull()
+            if (!cookie.isNullOrBlank()) headers["Cookie"] = cookie
         }
-        if (headers.keys.none { it.equals("Accept", true) }) {
-            headers["Accept"] = "*/*"
-        }
-        val cookie = runCatching { CookieManager.getInstance().getCookie(videoUrl) }.getOrNull()
-        if (!cookie.isNullOrBlank()) headers["Cookie"] = cookie
 
         val userAgent = headers["User-Agent"] ?: SourceConfig.USER_AGENT
-        Log.d(TAG, "Cabeceras de reproducción: ${headers.keys} (fallback=$fallbackToSiteReferer)")
+        Log.d(TAG, "Cabeceras de reproducción: ${headers.keys} (ganadora=${winning != null}, fallback=$fallbackToSiteReferer)")
 
         val upstreamFactory = DefaultHttpDataSource.Factory()
             .setUserAgent(userAgent)
@@ -768,12 +779,18 @@ class PlayerActivity : AppCompatActivity() {
                 }
 
                 if (isVideoUrl(url)) {
-                    Log.d(TAG, "Vídeo detectado: $url")
+                    Log.d(TAG, "Vídeo detectado (${request.method}): $url")
                 }
                 if (!request.isForMainFrame && isVideoUrl(url)) {
+                    // El preflight CORS (OPTIONS) debe llegar al servidor: si lo cortamos,
+                    // el reproductor de la página falla y el token no se valida.
+                    if (request.method.equals("OPTIONS", ignoreCase = true)) {
+                        return super.shouldInterceptRequest(view, request)
+                    }
                     // Guardamos las cabeceras exactas del navegador para repetirlas en ExoPlayer:
                     // los CDN con token devuelven 403 si el Referer/Origin/UA no coinciden.
                     capturedVideoHeaders = HashMap(request.requestHeaders)
+                    capturedFromGet = request.method.equals("GET", ignoreCase = true)
                     Log.d(TAG, "Cabeceras capturadas del WebView: ${request.requestHeaders.keys}")
                     runOnUiThread { onVideoDetected(url) }
                     // Corta la descarga en el WebView: el vídeo lo carga ExoPlayer.
@@ -842,6 +859,8 @@ class PlayerActivity : AppCompatActivity() {
         probeAttempts = 0
         playbackAttempt = 0
         capturedVideoHeaders = emptyMap()
+        capturedFromGet = false
+        chosenHeaders = null
         resumeOnStart = false
         nextCountdown = 0
         handler.removeCallbacks(nextRunnable)
@@ -920,19 +939,130 @@ class PlayerActivity : AppCompatActivity() {
         runCatching { webView.stopLoading() }
 
         errorPanel.visibility = View.GONE
-        loadingPanel.visibility = View.GONE
-        playNative(url)
+        txtLoadingDetail.text = getString(R.string.loading_checking_source)
+        loadingPanel.visibility = View.VISIBLE
 
-        // El WebView ya no hace falta: al vaciarlo se evita que su reproductor
-        // siga sonando por detrás del reproductor nativo.
-        handler.postDelayed({
-            if (videoFound && !isFinishing) {
-                runCatching {
-                    webView.stopLoading()
-                    webView.loadUrl("about:blank")
-                }
+        // Muchos CDN aceptan la URL solo con una combinación concreta de cabeceras.
+        // Si ya capturamos el GET real del navegador no hace falta probar nada;
+        // solo se prueban variantes cuando lo capturado es un preflight u otra cosa.
+        val fromGet = capturedFromGet
+        val candidates = if (fromGet) emptyList() else headerCandidates(url)
+        lifecycleScope.launch {
+            val (headers, name) = if (fromGet) {
+                null to "capturadas del GET del navegador"
+            } else {
+                withContext(Dispatchers.IO) { probeHeaders(url, candidates) }
             }
-        }, 2_500)
+            if (isFinishing || isDestroyed) return@launch
+            Log.d(TAG, "Combinación de cabeceras elegida: $name")
+            chosenHeaders = headers
+            loadingPanel.visibility = View.GONE
+            playNative(url)
+            // El player de la página ya puede arrancar (dejamos pasar su preflight CORS):
+            // lo silenciamos para que no suene nada por detrás del reproductor nativo.
+            runCatching {
+                webView.evaluateJavascript(
+                    "(function(){try{var v=document.querySelectorAll('video');for(var i=0;i<v.length;i++){try{v[i].muted=true;v[i].pause();}catch(e){}}}catch(e){}})()",
+                    null
+                )
+            }
+
+            // El WebView ya no hace falta: al vaciarlo se evita que su reproductor
+            // siga sonando por detrás del reproductor nativo.
+            handler.postDelayed({
+                if (videoFound && !isFinishing) {
+                    runCatching {
+                        webView.stopLoading()
+                        webView.loadUrl("about:blank")
+                    }
+                }
+            }, 2_500)
+        }
+    }
+
+    private data class HeaderCandidate(val name: String, val headers: Map<String, String>)
+
+    private fun sanitizedCapturedHeaders(): Map<String, String> {
+        val out = LinkedHashMap<String, String>()
+        capturedVideoHeaders.forEach { (key, value) ->
+            val lower = key.lowercase()
+            if (lower == "host" || lower == "connection" || lower == "range" ||
+                lower == "accept-encoding" || lower == "content-length"
+            ) {
+                return@forEach
+            }
+            out[key] = value
+        }
+        return out
+    }
+
+    private fun headerCandidates(videoUrl: String): List<HeaderCandidate> {
+        val embedUrl = webView.url ?: lastLoadedUrl ?: pageUrl
+        val embedOrigin = SourceConfig.refererFor(embedUrl).trimEnd('/')
+        val siteOrigin = SourceConfig.refererFor(pageUrl).trimEnd('/')
+        val cookie = runCatching { CookieManager.getInstance().getCookie(videoUrl) }.getOrNull()
+        val userAgent = webView.settings.userAgentString
+        val media = linkedMapOf("User-Agent" to userAgent, "Accept" to "*/*")
+
+        val candidates = ArrayList<HeaderCandidate>()
+        candidates += HeaderCandidate("capturadas", sanitizedCapturedHeaders())
+        candidates += HeaderCandidate("simple", LinkedHashMap(media))
+        candidates += HeaderCandidate(
+            "ref-embed",
+            LinkedHashMap(media).apply { put("Referer", embedUrl) }
+        )
+        candidates += HeaderCandidate(
+            "sec-fetch-video",
+            LinkedHashMap(media).apply {
+                put("Referer", embedUrl)
+                put("Sec-Fetch-Dest", "video")
+                put("Sec-Fetch-Mode", "no-cors")
+                put("Sec-Fetch-Site", "cross-site")
+            }
+        )
+        candidates += HeaderCandidate(
+            "origin-embed",
+            LinkedHashMap(media).apply {
+                put("Referer", embedUrl)
+                put("Origin", embedOrigin)
+            }
+        )
+        candidates += HeaderCandidate(
+            "ref-site",
+            LinkedHashMap(media).apply { put("Referer", "$siteOrigin/") }
+        )
+        if (!cookie.isNullOrBlank()) {
+            candidates += HeaderCandidate(
+                "cookie",
+                LinkedHashMap(media).apply {
+                    put("Referer", embedUrl)
+                    put("Cookie", cookie)
+                }
+            )
+        }
+        return candidates
+    }
+
+    /** Prueba cada combinación (solo red, sin tocar el WebView) y devuelve la primera 2xx. */
+    private fun probeHeaders(
+        videoUrl: String,
+        candidates: List<HeaderCandidate>
+    ): Pair<Map<String, String>?, String> {
+        val isPlaylist = videoUrl.contains(".m3u8", ignoreCase = true)
+        for (candidate in candidates) {
+            val code = runCatching {
+                val request = Request.Builder().url(videoUrl).apply {
+                    candidate.headers.forEach { (key, value) -> header(key, value) }
+                    if (!isPlaylist) header("Range", "bytes=0-2047")
+                }.build()
+                httpClient.newCall(request).execute().use { it.code }
+            }.getOrNull()
+            Log.d(TAG, "PRUEBA ${candidate.name} -> HTTP $code")
+            if (code != null && code in 200..299) {
+                return candidate.headers to candidate.name
+            }
+        }
+        return null to "ninguna (se usan las capturadas)"
     }
 
     private inner class VideoBridge {
