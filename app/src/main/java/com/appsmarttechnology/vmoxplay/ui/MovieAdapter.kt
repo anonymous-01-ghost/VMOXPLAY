@@ -35,6 +35,8 @@ class MovieAdapter(
 
     fun isEmpty(): Boolean = items.isEmpty()
 
+    fun currentItems(): List<SearchResult> = items.toList()
+
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): MovieHolder {
         val view = LayoutInflater.from(parent.context)
             .inflate(R.layout.item_movie, parent, false)

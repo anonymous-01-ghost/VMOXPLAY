@@ -32,6 +32,7 @@ import com.appsmarttechnology.vmoxplay.data.catalog.CatalogDb
 import com.appsmarttechnology.vmoxplay.data.catalog.CatalogIndexer
 import com.appsmarttechnology.vmoxplay.data.catalog.IndexedTitle
 import com.appsmarttechnology.vmoxplay.data.catalog.SourceRegistry
+import com.appsmarttechnology.vmoxplay.data.catalog.WebSourceEngine
 import com.appsmarttechnology.vmoxplay.ui.DownloadAdapter
 import com.appsmarttechnology.vmoxplay.ui.HistoryAdapter
 import com.appsmarttechnology.vmoxplay.ui.MovieAdapter
@@ -482,6 +483,55 @@ class MainActivity : AppCompatActivity() {
             if (filtered.isEmpty()) {
                 showEmpty("Prueba con otro título o cambia de pestaña.")
             }
+
+            // 3) Buscar también en las páginas v1…v9 (plataforma Next.js) vía WebView.
+            if (currentTab == Tab.MOVIES || currentTab == Tab.SERIES) {
+                searchExtraSources(raw, wanted)
+            }
+        }
+    }
+
+    /**
+     * Busca de forma secuencial en las páginas adicionales y va añadiendo resultados
+     * con su etiqueta (v1…v9). Se corta si ya hay suficientes para no tardar de más.
+     */
+    private suspend fun searchExtraSources(query: String, wanted: String) {
+        val sources = SourceRegistry.NEXTJS_SOURCES
+        val engine = WebSourceEngine(searchWebView)
+        var added = 0
+
+        sources.forEachIndexed { index, source ->
+            if (adapter.itemCount >= 40) return@forEachIndexed
+            txtStatus.text = "Buscando en ${source.label}… (${index + 1}/${sources.size})"
+
+            val results = runCatching {
+                engine.search(source, query)
+            }.getOrDefault(emptyList()).filter { it.kind == wanted }
+
+            android.util.Log.d("VMOXWeb", "${source.label}: ${results.size} resultados")
+
+            if (results.isNotEmpty()) {
+                added += results.size
+                withContext(Dispatchers.IO) {
+                    catalogDb.insertTitles(results.map {
+                        IndexedTitle(
+                            sourceId = source.id,
+                            title = it.title,
+                            year = it.year,
+                            kind = if (it.kind == "Serie") "serie" else "movie",
+                            url = it.pageUrl,
+                            poster = it.posterUrl
+                        )
+                    })
+                }
+                adapter.append(results)
+                txtStatus.text = "${adapter.itemCount} resultados para «$query» · incluye ${source.label}"
+            }
+        }
+
+        txtStatus.text = when {
+            added > 0 -> "${adapter.itemCount} resultados para «$query» · $added de otras páginas"
+            else -> "${adapter.itemCount} resultados para «$query»"
         }
     }
 
