@@ -6,60 +6,77 @@ ventanas emergentes.
 
 ## Cómo funciona
 
-1. **Buscador** (`MainActivity`): el usuario escribe un título. La búsqueda usa, en este orden:
+1. **Portada** (`MainActivity`) con cuatro pestañas:
+   - **Películas** y **Series**: catálogo paginado desde la API del sitio; al llegar al final
+     de la lista se carga la página siguiente. El buscador filtra dentro de la pestaña activa.
+   - **Descargas**: vídeos disponibles sin conexión, con progreso y opción de borrar.
+   - **Mi lista**: favoritos guardados y carrusel **Continuar viendo** con el historial.
+2. **Buscador**: usa, en este orden:
    - `CatalogApi`: API REST del sitio (`/api/rest/v1/search?q=...`), rápida y fiable.
-   - `HttpSearchEngine`: descarga el HTML con OkHttp y lo interpreta con Jsoup (por si el sitio
-     vuelve a renderizar en servidor).
+   - `HttpSearchEngine`: descarga el HTML con OkHttp y lo interpreta con Jsoup.
    - `DomSearchEngine`: carga la búsqueda en un WebView real y extrae los resultados del DOM.
-   - Además muestra **Continuar viendo** con el historial local (póster, capítulo y progreso).
-2. **Ficha** (`DetailActivity`):
-   - Película: fondo, póster, metadatos, géneros, sinopsis, reparto y botón de reproducción
-     (que pasa a ser *Reanudar desde mm:ss* si hay progreso guardado).
-   - Serie: selector de temporadas y listado de episodios (miniatura, título, duración y sinopsis);
-     cada episodio trae su propio enlace de reproductor.
-3. **Reproductor** (`PlayerActivity`):
-   - Resuelve la página del reproductor incrustado de la ficha (`/api/rest/v1/content/{kind}/{slug}`)
-     o usa directamente el enlace del episodio.
-   - Carga esa página en un WebView invisible (1×1). El player rechaza peticiones sin `Referer`
+3. **Ficha** (`DetailActivity`):
+   - Película: fondo, póster, metadatos, géneros, sinopsis, reparto, botón de reproducción
+     (que pasa a ser *Reanudar desde mm:ss* si hay progreso) y botón ☆ para favoritos.
+   - Serie: selector de temporadas y listado de episodios con su propio enlace de reproductor.
+4. **Reproductor** (`PlayerActivity`):
+   - Resuelve la página del reproductor incrustado (`/api/rest/v1/content/{kind}/{slug}`) o usa
+     directamente el enlace del episodio o la descarga.
+   - Carga la página en un WebView invisible (1×1). El player rechaza peticiones sin `Referer`
      de la web, así que el documento se descarga con OkHttp con las cabeceras correctas y se le
-     sirve al WebView.
-   - Sigue un iframe incrustado si lo hay.
+     sirve al WebView; después sigue el iframe incrustado si lo hay.
    - **Pesca** la URL real del vídeo (`.m3u8` / `.mp4` / `.mpd`) interceptando las peticiones
-     (`shouldInterceptRequest`) y con un pequeño script que engancha `<video>`, `HTMLMediaElement.src`,
+     (`shouldInterceptRequest`) y con un script que engancha `<video>`, `HTMLMediaElement.src`,
      `MutationObserver` e iframes.
    - Reproduce en ExoPlayer con `User-Agent`, `Referer`, `Origin` y cookies para evitar el **403**.
    - Vacía el WebView al empezar la reproducción para que no suene nada por detrás.
+   - Al terminar un episodio, **reproduce el siguiente automáticamente** con cuenta atrás de 5 s
+     (se puede cancelar tocando el aviso).
 
 ## Controles del reproductor
 
 | Herramienta | Qué hace |
 |---|---|
-| **Calidad** | Lista las resoluciones disponibles en el stream (`Auto`, `1080p`, `720p`…) y fija la elegida |
+| **Calidad** | Lista las resoluciones del stream (`Auto`, `720p`, `480p`…) y fija la elegida |
 | **Velocidad** | 0.5×, 0.75×, 1×, 1.25×, 1.5× y 2×; se recuerda entre sesiones |
-| **Orientación** | Ciclo automático → horizontal → vertical (se suelta al entrar en PiP) |
+| **Subs** | Activa o desactiva los subtítulos incrustados en el stream |
+| **⛶ Pantalla completa** | Gira a horizontal, oculta las barras y llena la pantalla (zoom) |
+| **⤓ Descargar** | Guarda el vídeo (la variante de menor peso) para verlo sin conexión |
 | **PiP** | Ventana flotante; también entra sola al salir de la app mientras reproduce |
 
-El progreso se guarda cada 5 segundos y al salir, y la ficha ofrece reanudar donde se quedó.
+El progreso se guarda cada 5 segundos y al salir; la ficha y "Mi lista" permiten reanudar.
+
+## Descargas sin conexión
+
+- `DownloadStore` usa el gestor de descargas de Media3 con una caché propia en
+  `Android/data/<paquete>/files/offline_media`.
+- Al descargar un HLS se elige la variante de menor bitrate para que ocupe menos.
+- La reproducción pasa por `CacheDataSource`, así que un vídeo descargado se ve sin red.
+- Las descargas se reanudan al volver a abrir la app (no hay servicio en segundo plano).
 
 ## Estructura
 
 ```text
 app/src/main/java/com/appsmarttechnology/vmoxplay/
-├── MainActivity.kt              · buscador + "Continuar viendo"
-├── DetailActivity.kt            · ficha de película/serie con temporadas y episodios
-├── PlayerActivity.kt            · WebView invisible, sniffer, ExoPlayer y ajustes
+├── MainActivity.kt              · portada con pestañas, búsqueda, favoritos y descargas
+├── DetailActivity.kt            · ficha con temporadas, episodios y favoritos
+├── PlayerActivity.kt            · sniffer, ExoPlayer, calidad, subs, descarga, PiP y pantalla completa
 ├── data/
-│   ├── SourceConfig.kt          · dominio de la fuente y User-Agent
-│   ├── CatalogApi.kt            · API REST (búsqueda, fichas, episodios, player_url)
+│   ├── SourceConfig.kt          · dominio de la fuente, User-Agent y cabeceras
+│   ├── CatalogApi.kt            · API REST (búsqueda, catálogo paginado, fichas, episodios)
+│   ├── CatalogPage.kt           · página de catálogo + siguiente página
 │   ├── HttpSearchEngine.kt      · respaldo HTML + Jsoup
 │   ├── DomSearchEngine.kt       · respaldo WebView + DOM
 │   ├── HistoryStore.kt          · historial local con progreso
+│   ├── FavoritesStore.kt        · favoritos locales
+│   ├── DownloadStore.kt         · descargas offline (Media3) y caché de reproducción
 │   ├── TitleDetails.kt          · modelo de ficha
 │   ├── EpisodeItem.kt           · modelo de episodio
 │   └── SearchResult.kt
 └── ui/
-    ├── MovieAdapter.kt          · cuadrícula de resultados
-    ├── HistoryAdapter.kt        · carrusel de historial
+    ├── MovieAdapter.kt          · cuadrícula del catálogo/resultados
+    ├── HistoryAdapter.kt        · carrusel "Continuar viendo"
+    ├── DownloadAdapter.kt       · lista de descargas con progreso
     └── TimeText.kt              · formato de tiempos
 ```
 
@@ -79,12 +96,15 @@ APK: `app/build/outputs/apk/debug/app-debug.apk`
 
 ## Estado y limitaciones conocidas
 
-- Verificado en emulador Android 14: búsqueda con pósters, fichas de película y serie, listado de
-  episodios, reproducción del `master.m3u8` con ExoPlayer, cambio de calidad y velocidad,
-  orientación bloqueada, ventana flotante (PiP) e historial con reanudación.
+- Verificado en emulador Android 14: pestañas con catálogo paginado, búsqueda, fichas de película
+  y serie, favoritos, episodios, reproducción con ExoPlayer, calidad, velocidad, subtítulos,
+  pantalla completa horizontal, PiP, historial con reanudación, autosiguiente de episodios,
+  descarga completa (627 MB) y **reproducción sin conexión** con la red desactivada.
+- Las descargas solo guardan la variante de menor calidad del stream.
+- Si el sistema mata la app durante una descarga, se reanuda al abrirla de nuevo.
+- Los subtítulos dependen de que el stream los incluya.
 - Si el sitio cambia su API, su HTML o su player, la app puede dejar de encontrar el vídeo.
 - Los enlaces de vídeo caducan en horas: no se guardan, se pescan en cada reproducción.
-- Algunos episodios pueden estar marcados como no disponibles por el propio sitio.
 
 ## Aviso
 

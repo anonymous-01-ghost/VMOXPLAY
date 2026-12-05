@@ -12,9 +12,11 @@
 /build-log.txt
 /build-err.txt
 /emu-log.txt
+/*.png
 /shot*.png
 /dbg*.png
 /player*.png
+/ui*.xml
 /build
 /captures
 .externalNativeBuild
