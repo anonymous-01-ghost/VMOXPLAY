@@ -1,13 +1,22 @@
 package com.appsmarttechnology.vmoxplay.data.catalog
 
 /** Plataforma de la que proviene una fuente. */
-enum class SourceKind { PELISPLUS, NEXTJS }
+enum class SourceKind {
+    /** API REST propia (sitio original). */
+    PELISPLUS,
+
+    /** HTML clásico: se pide la página de búsqueda y se lee con Jsoup. */
+    HTML,
+
+    /** Aplicación Next.js que solo se puede leer con el WebView. */
+    NEXTJS
+}
 
 /**
  * Una página/servidor de contenido.
  *
- * El identificador se usa en la base local y en la etiqueta que se muestra en las
- * tarjetas de resultados (P1, v1, v2…).
+ * [searchPath] es la ruta del buscador y el texto se añade al final ya codificado.
+ * [detailPaths] son las partes de la URL que identifican una ficha (película/serie).
  */
 data class Source(
     val id: String,
@@ -15,6 +24,8 @@ data class Source(
     val name: String,
     val domain: String,
     val kind: SourceKind,
+    val searchPath: String = "/?s=",
+    val detailPaths: List<String> = listOf("/pelicula/", "/serie/"),
     val enabled: Boolean = true,
     /** Solo se consulta cuando se ha verificado que la página carga y busca bien. */
     val verified: Boolean = false
@@ -28,24 +39,48 @@ object SourceRegistry {
         label = "P1",
         name = "PelisPlus",
         domain = "pelisplustv.online",
-        kind = SourceKind.PELISPLUS
+        kind = SourceKind.PELISPLUS,
+        verified = true
     )
 
-    /** Páginas adicionales (plataforma Next.js). Aún sin proveedor implementado. */
-    val NEXTJS_SOURCES = listOf(
-        Source("v1", "v1", "321MoviesFree", "ww20.321moviesfree.com", SourceKind.NEXTJS),
-        Source("v2", "v2", "PeliculaPlay", "peliculaplay.com", SourceKind.NEXTJS),
-        Source("v3", "v3", "123Pelicula", "ver.123pelicula.com", SourceKind.NEXTJS),
-        Source("v4", "v4", "Cuevana4BR", "es.cuevana4br.com", SourceKind.NEXTJS),
-        Source("v5", "v5", "123FlmsFree", "ww1.123flmsfree.com", SourceKind.NEXTJS),
-        Source("v6", "v6", "DramasFree", "www3.dramasfree.com", SourceKind.NEXTJS),
-        Source("v7", "v7", "PlaysPelis", "video.playspelis.com", SourceKind.NEXTJS),
-        Source("v8", "v8", "Cuevana19", "play.cuevana19.com", SourceKind.NEXTJS),
-        Source("v9", "v9", "SoloLatino", "latino.solo-latino.com", SourceKind.NEXTJS)
+    /** Páginas comprobadas por HTML (rápidas: sin WebView). */
+    val HTML_SOURCES = listOf(
+        Source(
+            "v1", "v1", "PelisPlus.to", "pelisplusto.fun", SourceKind.HTML,
+            searchPath = "/?s=",
+            detailPaths = listOf("/pelicula/", "/serie/"),
+            verified = true
+        ),
+        Source(
+            "v2", "v2", "Cuevana3", "icuevana3.org", SourceKind.HTML,
+            searchPath = "/?s=",
+            detailPaths = listOf("/peliculas/", "/series/"),
+            verified = true
+        ),
+        Source(
+            "v3", "v3", "Cuevana3V", "cuevana3v.pro", SourceKind.HTML,
+            searchPath = "/explorar?s=",
+            detailPaths = listOf("/pelicula/", "/serie/"),
+            verified = true
+        )
     )
 
-    /** Fuentes activas: la original + las que se vayan verificando. */
-    val all: List<Source> = listOf(PELISPLUS) + NEXTJS_SOURCES
+    /** Pendientes de verificar (la red o el sitio no dejan leerlos todavía). */
+    val PENDING_SOURCES = listOf(
+        Source(
+            "v4", "v4", "PelisPlus Lat", "pelisplus-lat.com", SourceKind.HTML,
+            searchPath = "/?s=",
+            detailPaths = listOf("/pelicula/", "/serie/")
+        ),
+        Source(
+            "v5", "v5", "Cuevanar", "cue-vana3.org", SourceKind.HTML,
+            searchPath = "/?s=",
+            detailPaths = listOf("/pelicula/", "/serie/")
+        )
+    )
+
+    /** Fuentes activas. */
+    val all: List<Source> = listOf(PELISPLUS) + HTML_SOURCES + PENDING_SOURCES
 
     /** Páginas que de verdad se consultan al buscar (verificadas). */
     val searchable: List<Source> = all.filter { it.enabled && it.verified }

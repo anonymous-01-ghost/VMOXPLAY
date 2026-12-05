@@ -30,9 +30,14 @@ import com.appsmarttechnology.vmoxplay.data.HttpSearchEngine
 import com.appsmarttechnology.vmoxplay.data.SearchResult
 import com.appsmarttechnology.vmoxplay.data.catalog.CatalogDb
 import com.appsmarttechnology.vmoxplay.data.catalog.CatalogIndexer
+import com.appsmarttechnology.vmoxplay.data.catalog.HtmlSourceEngine
 import com.appsmarttechnology.vmoxplay.data.catalog.IndexedTitle
+import com.appsmarttechnology.vmoxplay.data.catalog.SourceKind
 import com.appsmarttechnology.vmoxplay.data.catalog.SourceRegistry
 import com.appsmarttechnology.vmoxplay.data.catalog.WebSourceEngine
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import com.appsmarttechnology.vmoxplay.ui.DownloadAdapter
 import com.appsmarttechnology.vmoxplay.ui.HistoryAdapter
 import com.appsmarttechnology.vmoxplay.ui.MovieAdapter
@@ -492,42 +497,59 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Busca de forma secuencial en las páginas adicionales y va añadiendo resultados
-     * con su etiqueta (v1…v9). Se corta si ya hay suficientes para no tardar de más.
+     * Busca en las páginas adicionales verificadas y va añadiendo resultados con su
+     * etiqueta (v1, v2…). Las HTML se consultan en paralelo; las Next.js por WebView.
      */
     private suspend fun searchExtraSources(query: String, wanted: String) {
-        // Solo páginas verificadas: las demás se omiten para no perder tiempo.
-        val sources = SourceRegistry.searchable.filter { it.id != SourceRegistry.PELISPLUS.id }
-        if (sources.isEmpty()) return
-        val engine = WebSourceEngine(searchWebView)
+        val extra = SourceRegistry.searchable.filter { it.id != SourceRegistry.PELISPLUS.id }
+        if (extra.isEmpty()) return
         var added = 0
 
-        sources.forEachIndexed { index, source ->
-            if (adapter.itemCount >= 40) return@forEachIndexed
-            txtStatus.text = "Buscando en ${source.label}… (${index + 1}/${sources.size})"
+        // 1) Páginas HTML: rápidas y en paralelo.
+        val htmlSources = extra.filter { it.kind == SourceKind.HTML }
+        if (htmlSources.isNotEmpty()) {
+            txtStatus.text = "Buscando en otras páginas…"
+            val found = coroutineScope {
+                htmlSources.map { source ->
+                    async {
+                        runCatching { HtmlSourceEngine.search(source, query) }
+                            .getOrDefault(emptyList())
+                            .filter { it.kind == wanted }
+                    }
+                }.awaitAll().flatten()
+            }
+            android.util.Log.d(
+                "VMOXHtml",
+                "HTML: ${found.size} resultados de ${htmlSources.size} páginas"
+            )
+            if (found.isNotEmpty()) {
+                added += found.size
+                cacheTitles(found)
+                adapter.append(found)
+                txtStatus.text = "${adapter.itemCount} resultados · otras páginas incluidas"
+            }
+        }
 
-            val results = runCatching {
-                engine.search(source, query)
-            }.getOrDefault(emptyList()).filter { it.kind == wanted }
+        // 2) Páginas Next.js por WebView (secuencial, con límite).
+        val webSources = extra.filter { it.kind == SourceKind.NEXTJS }
+        if (webSources.isNotEmpty() && adapter.itemCount < 40) {
+            val engine = WebSourceEngine(searchWebView)
+            webSources.forEachIndexed { index, source ->
+                if (adapter.itemCount >= 40) return@forEachIndexed
+                txtStatus.text = "Buscando en ${source.label}… (${index + 1}/${webSources.size})"
 
-            android.util.Log.d("VMOXWeb", "${source.label}: ${results.size} resultados")
+                val results = runCatching { engine.search(source, query) }
+                    .getOrDefault(emptyList())
+                    .filter { it.kind == wanted }
 
-            if (results.isNotEmpty()) {
-                added += results.size
-                withContext(Dispatchers.IO) {
-                    catalogDb.insertTitles(results.map {
-                        IndexedTitle(
-                            sourceId = source.id,
-                            title = it.title,
-                            year = it.year,
-                            kind = if (it.kind == "Serie") "serie" else "movie",
-                            url = it.pageUrl,
-                            poster = it.posterUrl
-                        )
-                    })
+                android.util.Log.d("VMOXWeb", "${source.label}: ${results.size} resultados")
+
+                if (results.isNotEmpty()) {
+                    added += results.size
+                    cacheTitles(results)
+                    adapter.append(results)
+                    txtStatus.text = "${adapter.itemCount} resultados · incluye ${source.label}"
                 }
-                adapter.append(results)
-                txtStatus.text = "${adapter.itemCount} resultados para «$query» · incluye ${source.label}"
             }
         }
 
@@ -537,7 +559,31 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private suspend fun cacheTitles(items: List<SearchResult>) {
+        withContext(Dispatchers.IO) {
+            catalogDb.insertTitles(items.map {
+                IndexedTitle(
+                    sourceId = it.sourceId ?: SourceRegistry.PELISPLUS.id,
+                    title = it.title,
+                    year = it.year,
+                    kind = if (it.kind == "Serie") "serie" else "movie",
+                    url = it.pageUrl,
+                    poster = it.posterUrl
+                )
+            })
+        }
+    }
+
     private fun openDetail(result: SearchResult) {
+        val sourceId = result.sourceId
+        if (sourceId != null && sourceId != SourceRegistry.PELISPLUS.id) {
+            // Las páginas nuevas todavía no tienen ficha/reproductor nativo: por ahora
+            // se abren en el navegador del teléfono.
+            val browser = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(result.pageUrl))
+            runCatching { startActivity(browser) }
+            return
+        }
+
         val intent = Intent(this, DetailActivity::class.java)
             .putExtra(DetailActivity.EXTRA_PAGE_URL, result.pageUrl)
             .putExtra(DetailActivity.EXTRA_TITLE, result.title)
