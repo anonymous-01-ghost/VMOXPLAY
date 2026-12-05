@@ -13,6 +13,8 @@ import android.os.Looper
 import android.util.Log
 import android.util.Rational
 import android.view.GestureDetector
+import android.view.Gravity
+import android.view.ViewGroup
 import android.view.Menu
 import android.view.MotionEvent
 import android.view.View
@@ -25,6 +27,8 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.TextView
@@ -35,6 +39,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.isVisible
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -50,7 +55,9 @@ import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import coil.load
 import com.appsmarttechnology.vmoxplay.data.CatalogApi
+import com.appsmarttechnology.vmoxplay.data.SearchResult
 import com.appsmarttechnology.vmoxplay.data.catalog.HtmlSourceEngine
 import com.appsmarttechnology.vmoxplay.data.catalog.Source
 import com.appsmarttechnology.vmoxplay.data.catalog.SourceKind
@@ -61,6 +68,9 @@ import com.appsmarttechnology.vmoxplay.data.HistoryStore
 import com.appsmarttechnology.vmoxplay.data.SourceConfig
 import com.appsmarttechnology.vmoxplay.ui.TimeText
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -81,6 +91,18 @@ class PlayerActivity : AppCompatActivity() {
 
     private lateinit var player: ExoPlayer
     private lateinit var playerView: PlayerView
+    private lateinit var playerContainer: FrameLayout
+    private lateinit var playerInfoScroll: View
+    private lateinit var txtInfoTitle: TextView
+    private lateinit var txtInfoSubtitle: TextView
+    private lateinit var txtPlayerMeta: TextView
+    private lateinit var txtPlayerGenres: TextView
+    private lateinit var txtPlayerOverview: TextView
+    private lateinit var relatedSection: View
+    private lateinit var relatedProgress: View
+    private lateinit var relatedContainer: LinearLayout
+    private lateinit var txtRelatedTitle: TextView
+    private var btnMore: TextView? = null
     private lateinit var webView: WebView
     private lateinit var loadingPanel: LinearLayout
     private lateinit var errorPanel: LinearLayout
@@ -211,6 +233,17 @@ class PlayerActivity : AppCompatActivity() {
 
         setContentView(R.layout.activity_player)
         playerView = findViewById(R.id.playerView)
+        playerContainer = findViewById(R.id.playerContainer)
+        playerInfoScroll = findViewById(R.id.playerInfoScroll)
+        txtInfoTitle = findViewById(R.id.txtInfoTitle)
+        txtInfoSubtitle = findViewById(R.id.txtInfoSubtitle)
+        txtPlayerMeta = findViewById(R.id.txtPlayerMeta)
+        txtPlayerGenres = findViewById(R.id.txtPlayerGenres)
+        txtPlayerOverview = findViewById(R.id.txtPlayerOverview)
+        relatedSection = findViewById(R.id.relatedSection)
+        relatedProgress = findViewById(R.id.relatedProgress)
+        relatedContainer = findViewById(R.id.relatedContainer)
+        txtRelatedTitle = findViewById(R.id.txtRelatedTitle)
         webView = findViewById(R.id.hiddenWebView)
         loadingPanel = findViewById(R.id.loadingPanel)
         errorPanel = findViewById(R.id.errorPanel)
@@ -232,6 +265,8 @@ class PlayerActivity : AppCompatActivity() {
 
         txtPlayerTitle.text = pageTitle.ifBlank { "VMOX PLAY" }
         txtPlayerSubtitle.text = subtitle.ifBlank { "Reproductor" }
+        txtInfoTitle.text = pageTitle.ifBlank { "VMOX PLAY" }
+        txtInfoSubtitle.text = subtitle.ifBlank { "Reproducción en VMOX PLAY" }
         btnPlayerBack.setOnClickListener { finish() }
 
         historyStore = HistoryStore(this)
@@ -248,6 +283,7 @@ class PlayerActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnBack).setOnClickListener { finish() }
 
         setupTools()
+        loadPlayerContent()
         offerResumeIfNeeded()
 
         enterImmersiveMode()
@@ -264,23 +300,220 @@ class PlayerActivity : AppCompatActivity() {
         playerView.setControllerVisibilityListener(
             PlayerView.ControllerVisibilityListener { visibility ->
                 if (videoFound) {
-                    playerTools.visibility = visibility
                     playerTopBar.visibility = visibility
                 }
             }
         )
 
-        btnQuality.setOnClickListener { showQualityMenu(it) }
-        btnSpeed.setOnClickListener { showSpeedMenu(it) }
-        btnAudio.setOnClickListener { showAudioMenu(it) }
-        btnSubs.setOnClickListener { showSubtitleMenu(it) }
-        btnFullscreen.setOnClickListener { toggleFullscreen() }
-        btnDownload.setOnClickListener { downloadCurrent() }
-        btnPip.setOnClickListener { enterPip() }
+        // Las opciones avanzadas se agrupan en ⋮, insertado justo antes del
+        // botón de ajustes nativo de Media3.
+        installMoreButton()
         btnPip.isVisible = packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
         txtNotice.setOnClickListener { cancelNextEpisode() }
         setupSkipGestures()
     }
+
+    private fun installMoreButton() {
+        if (btnMore != null) return
+
+        val settingsId = resources.getIdentifier("exo_settings", "id", packageName)
+            .takeIf { it != 0 }
+            ?: resources.getIdentifier("exo_settings", "id", "androidx.media3.ui")
+
+        val settingsButton = if (settingsId != 0) {
+            playerView.findViewById<View>(settingsId)
+        } else {
+            null
+        }
+
+        val more = TextView(this).apply {
+            text = "⋮"
+            textSize = 25f
+            gravity = Gravity.CENTER
+            setTextColor(ContextCompat.getColor(this@PlayerActivity, R.color.text_primary))
+            contentDescription = "Más opciones del reproductor"
+            isClickable = true
+            isFocusable = true
+            setBackgroundResource(android.R.drawable.list_selector_background)
+            setOnClickListener { showMoreMenu(this) }
+        }
+
+        val parent = settingsButton?.parent as? ViewGroup
+        if (parent != null) {
+            val index = parent.indexOfChild(settingsButton).coerceAtLeast(0)
+            val params = settingsButton.layoutParams?.let { ViewGroup.LayoutParams(it) }
+                ?: ViewGroup.LayoutParams(dp(48), dp(48))
+            parent.addView(more, index, params)
+        } else {
+            // Compatibilidad visual si una versión de Media3 no expone exo_settings.
+            val params = FrameLayout.LayoutParams(
+                dp(44),
+                dp(44),
+                Gravity.BOTTOM or Gravity.END
+            ).apply {
+                marginEnd = dp(12)
+                bottomMargin = dp(54)
+            }
+            playerContainer.addView(more, params)
+        }
+        btnMore = more
+    }
+
+    private fun showMoreMenu(anchor: View) {
+        val popup = PopupMenu(this, anchor)
+        popup.menu.add(Menu.NONE, 1, 0, "Calidad")
+        popup.menu.add(Menu.NONE, 2, 1, "Velocidad")
+        popup.menu.add(Menu.NONE, 3, 2, "Audio")
+        popup.menu.add(Menu.NONE, 4, 3, "Subtítulos")
+        popup.menu.add(Menu.NONE, 5, 4, "Pantalla completa")
+        popup.menu.add(Menu.NONE, 6, 5, "Descargar")
+        if (packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+            popup.menu.add(Menu.NONE, 7, 6, "Ventana flotante")
+        }
+        popup.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                1 -> showQualityMenu(anchor)
+                2 -> showSpeedMenu(anchor)
+                3 -> showAudioMenu(anchor)
+                4 -> showSubtitleMenu(anchor)
+                5 -> toggleFullscreen()
+                6 -> downloadCurrent()
+                7 -> enterPip()
+            }
+            true
+        }
+        popup.show()
+    }
+
+    private fun loadPlayerContent() {
+        txtInfoTitle.text = pageTitle.ifBlank { "VMOX PLAY" }
+        txtInfoSubtitle.text = subtitle.ifBlank { "Disponible en VMOX PLAY" }
+
+        val supportedCatalogPage = pageUrl.contains("/pelicula/") ||
+            pageUrl.contains("/serie/")
+        if (!supportedCatalogPage) {
+            relatedSection.isVisible = false
+            return
+        }
+
+        relatedSection.isVisible = true
+        relatedProgress.isVisible = true
+        txtRelatedTitle.text = if (pageUrl.contains("/serie/")) "Series similares" else "Películas similares"
+
+        lifecycleScope.launch {
+            val details = withContext(Dispatchers.IO) {
+                runCatching { CatalogApi.details(pageUrl) }.getOrNull()
+            }
+            if (isFinishing || isDestroyed) return@launch
+
+            if (details == null) {
+                relatedProgress.isVisible = false
+                relatedSection.isVisible = false
+                return@launch
+            }
+
+            val metadata = listOfNotNull(
+                details.year,
+                details.runtimeMinutes?.let { "$it min" },
+                details.rating?.let { "★ $it" },
+                if (details.isSeries) "Serie" else "Película"
+            ).joinToString(" · ")
+            txtPlayerMeta.text = metadata
+            txtPlayerGenres.text = details.genres.joinToString(" · ")
+            txtPlayerGenres.isVisible = details.genres.isNotEmpty()
+            txtPlayerOverview.text = details.overview.orEmpty()
+            txtPlayerOverview.isVisible = !details.overview.isNullOrBlank()
+
+            val kind = if (details.isSeries) "serie" else "movie"
+            val candidates = withContext(Dispatchers.IO) {
+                runCatching { CatalogApi.list(kind, 1).items }
+                    .getOrDefault(emptyList())
+                    .filterNot { it.pageUrl.trimEnd('/') == details.key.trimEnd('/') }
+                    .distinctBy { it.pageUrl }
+                    .take(10)
+            }
+
+            val related = coroutineScope {
+                candidates.map { candidate ->
+                    async(Dispatchers.IO) {
+                        val candidateDetails = runCatching {
+                            CatalogApi.details(candidate.pageUrl)
+                        }.getOrNull() ?: return@async null
+
+                        val overlap = candidateDetails.genres.count { candidateGenre ->
+                            details.genres.any { currentGenre ->
+                                currentGenre.equals(candidateGenre, ignoreCase = true)
+                            }
+                        }
+                        if (overlap > 0) candidate to overlap else null
+                    }
+                }.awaitAll().filterNotNull()
+            }.sortedByDescending { it.second }.map { it.first }.take(10)
+
+            if (isFinishing || isDestroyed) return@launch
+            renderRelatedTitles(related)
+            relatedProgress.isVisible = false
+            relatedSection.isVisible = related.isNotEmpty()
+        }
+    }
+
+    private fun renderRelatedTitles(items: List<SearchResult>) {
+        relatedContainer.removeAllViews()
+        items.forEach { item ->
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    dp(112),
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    marginEnd = dp(12)
+                }
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { openRelatedTitle(item) }
+            }
+
+            val poster = ImageView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    dp(160)
+                )
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                background = ContextCompat.getDrawable(this@PlayerActivity, R.drawable.bg_poster)
+                clipToOutline = true
+                load(item.posterUrl) {
+                    placeholder(R.color.panel_high)
+                    error(R.color.panel_high)
+                    crossfade(true)
+                }
+                contentDescription = item.title
+            }
+
+            val title = TextView(this).apply {
+                text = item.title
+                setTextColor(ContextCompat.getColor(this@PlayerActivity, R.color.text_primary))
+                textSize = 11f
+                maxLines = 2
+                gravity = Gravity.START
+                setPadding(0, dp(7), dp(2), 0)
+            }
+
+            card.addView(poster)
+            card.addView(title)
+            relatedContainer.addView(card)
+        }
+    }
+
+    private fun openRelatedTitle(item: SearchResult) {
+        val intent = Intent(this, DetailActivity::class.java)
+            .putExtra(DetailActivity.EXTRA_PAGE_URL, item.pageUrl)
+            .putExtra(DetailActivity.EXTRA_TITLE, item.title)
+            .putExtra(DetailActivity.EXTRA_POSTER, item.posterUrl.orEmpty())
+        startActivity(intent)
+    }
+
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density).toInt()
 
     /** Doble toque en el centro: retrocede o avanza diez segundos. */
     private fun setupSkipGestures() {
@@ -366,19 +599,25 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun toggleFullscreen() {
         isFullscreen = !isFullscreen
+        val containerParams = playerContainer.layoutParams
         if (isFullscreen) {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            containerParams.height = ViewGroup.LayoutParams.MATCH_PARENT
+            playerInfoScroll.visibility = View.GONE
             btnFullscreen.text = "⤡"
             hideSystemBars()
             showNotice("Pantalla completa horizontal")
         } else {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+            containerParams.height = dp(220)
+            playerInfoScroll.visibility = View.VISIBLE
             btnFullscreen.text = "⛶"
             showSystemBars()
-            showNotice("Ajustado a la pantalla")
+            showNotice("Volviste al reproductor")
         }
+        playerContainer.layoutParams = containerParams
     }
 
     private fun showSystemBars() {
@@ -647,10 +886,8 @@ class PlayerActivity : AppCompatActivity() {
     ) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         if (isInPictureInPictureMode) {
-            playerTools.visibility = View.GONE
             playerTopBar.visibility = View.GONE
         } else if (videoFound) {
-            playerTools.visibility = View.VISIBLE
             playerTopBar.visibility = View.VISIBLE
             playerView.showController()
             requestedOrientation = if (isFullscreen) {
@@ -846,7 +1083,6 @@ class PlayerActivity : AppCompatActivity() {
         player.setPlaybackSpeed(speed)
         player.playWhenReady = true
         playerTopBar.visibility = View.VISIBLE
-        playerTools.visibility = View.VISIBLE
         playerView.showController()
 
         if (pendingResumeMs > 0) {
@@ -990,7 +1226,6 @@ class PlayerActivity : AppCompatActivity() {
 
         errorPanel.visibility = View.GONE
         loadingPanel.visibility = View.VISIBLE
-        playerTools.visibility = View.GONE
         playerTopBar.visibility = View.GONE
         audioTracks = emptyList()
         btnQuality.text = getString(R.string.quality_auto)
