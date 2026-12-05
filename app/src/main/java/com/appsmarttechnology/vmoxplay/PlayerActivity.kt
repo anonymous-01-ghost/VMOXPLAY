@@ -412,6 +412,7 @@ class PlayerActivity : AppCompatActivity() {
                 return@launch
             }
 
+            txtInfoTitle.text = details.title
             val metadata = listOfNotNull(
                 details.year,
                 details.runtimeMinutes?.let { "$it min" },
@@ -887,8 +888,16 @@ class PlayerActivity : AppCompatActivity() {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         if (isInPictureInPictureMode) {
             playerTopBar.visibility = View.GONE
+            playerInfoScroll.visibility = View.GONE
+            playerContainer.layoutParams = playerContainer.layoutParams.apply {
+                height = ViewGroup.LayoutParams.MATCH_PARENT
+            }
         } else if (videoFound) {
             playerTopBar.visibility = View.VISIBLE
+            playerInfoScroll.visibility = if (isFullscreen) View.GONE else View.VISIBLE
+            playerContainer.layoutParams = playerContainer.layoutParams.apply {
+                height = if (isFullscreen) ViewGroup.LayoutParams.MATCH_PARENT else dp(220)
+            }
             playerView.showController()
             requestedOrientation = if (isFullscreen) {
                 ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
