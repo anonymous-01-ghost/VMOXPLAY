@@ -15,7 +15,9 @@ data class Source(
     val name: String,
     val domain: String,
     val kind: SourceKind,
-    val enabled: Boolean = true
+    val enabled: Boolean = true,
+    /** Solo se consulta cuando se ha verificado que la página carga y busca bien. */
+    val verified: Boolean = false
 )
 
 object SourceRegistry {
@@ -42,8 +44,11 @@ object SourceRegistry {
         Source("v9", "v9", "SoloLatino", "latino.solo-latino.com", SourceKind.NEXTJS)
     )
 
-    /** Fuentes activas (la original + las 9 páginas). */
+    /** Fuentes activas: la original + las que se vayan verificando. */
     val all: List<Source> = listOf(PELISPLUS) + NEXTJS_SOURCES
+
+    /** Páginas que de verdad se consultan al buscar (verificadas). */
+    val searchable: List<Source> = all.filter { it.enabled && it.verified }
 
     fun byId(id: String?): Source? = id?.let { sourceId -> all.firstOrNull { it.id == sourceId } }
 

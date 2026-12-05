@@ -496,7 +496,9 @@ class MainActivity : AppCompatActivity() {
      * con su etiqueta (v1…v9). Se corta si ya hay suficientes para no tardar de más.
      */
     private suspend fun searchExtraSources(query: String, wanted: String) {
-        val sources = SourceRegistry.NEXTJS_SOURCES
+        // Solo páginas verificadas: las demás se omiten para no perder tiempo.
+        val sources = SourceRegistry.searchable.filter { it.id != SourceRegistry.PELISPLUS.id }
+        if (sources.isEmpty()) return
         val engine = WebSourceEngine(searchWebView)
         var added = 0
 
