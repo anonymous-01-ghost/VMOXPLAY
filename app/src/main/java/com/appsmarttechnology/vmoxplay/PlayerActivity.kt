@@ -37,6 +37,7 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.isVisible
 import androidx.core.content.ContextCompat
@@ -91,6 +92,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private lateinit var player: ExoPlayer
     private lateinit var playerView: PlayerView
+    private lateinit var playerPage: View
     private lateinit var playerContainer: FrameLayout
     private lateinit var playerInfoScroll: View
     private lateinit var txtInfoTitle: TextView
@@ -232,6 +234,7 @@ class PlayerActivity : AppCompatActivity() {
         nextPoster = intent.getStringExtra(EXTRA_NEXT_POSTER).orEmpty()
 
         setContentView(R.layout.activity_player)
+        playerPage = findViewById(R.id.playerPage)
         playerView = findViewById(R.id.playerView)
         playerContainer = findViewById(R.id.playerContainer)
         playerInfoScroll = findViewById(R.id.playerInfoScroll)
@@ -287,10 +290,31 @@ class PlayerActivity : AppCompatActivity() {
         offerResumeIfNeeded()
 
         WindowCompat.setDecorFitsSystemWindows(window, true)
+        applyPlayerSystemInsets()
         showSystemBars()
         setupPlayer()
         setupWebView()
         startFishing(reload = false)
+    }
+
+    /**
+     * El sistema aplica edge-to-edge en versiones recientes de Android.
+     * Reservamos explícitamente el espacio de la barra de estado para que el
+     * reproductor comience debajo de ella y no quede detrás de los iconos.
+     */
+    private fun applyPlayerSystemInsets() {
+        ViewCompat.setOnApplyWindowInsetsListener(playerPage) { view, insets ->
+            val topInset = insets.getInsets(WindowInsetsCompat.Type.statusBars()).top
+            val sideInsets = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            view.setPadding(
+                sideInsets.left,
+                topInset,
+                sideInsets.right,
+                sideInsets.bottom
+            )
+            insets
+        }
+        ViewCompat.requestApplyInsets(playerPage)
     }
 
     // ---------------------------------------------------------------- Herramientas
