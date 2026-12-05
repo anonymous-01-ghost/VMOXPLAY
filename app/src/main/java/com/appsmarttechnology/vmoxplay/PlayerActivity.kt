@@ -12,7 +12,9 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.util.Rational
+import android.view.GestureDetector
 import android.view.Menu
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.webkit.CookieManager
@@ -86,8 +88,13 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var txtError: TextView
     private lateinit var txtNotice: TextView
     private lateinit var playerTools: View
+    private lateinit var playerTopBar: View
+    private lateinit var txtPlayerTitle: TextView
+    private lateinit var txtPlayerSubtitle: TextView
+    private lateinit var btnPlayerBack: TextView
     private lateinit var btnQuality: TextView
     private lateinit var btnSpeed: TextView
+    private lateinit var btnAudio: TextView
     private lateinit var btnSubs: TextView
     private lateinit var btnFullscreen: TextView
     private lateinit var btnDownload: TextView
@@ -120,6 +127,7 @@ class PlayerActivity : AppCompatActivity() {
     private var resumeDialog: AlertDialog? = null
     private var videoHeights: List<Int> = emptyList()
     private var textTracks: List<TextTrack> = emptyList()
+    private var audioTracks: List<AudioTrack> = emptyList()
     private var selectedSubtitle = SUBTITLES_OFF
     private var speed: Float = 1f
     private var isFullscreen = false
@@ -146,6 +154,13 @@ class PlayerActivity : AppCompatActivity() {
 
     @UnstableApi
     private data class TextTrack(
+        val label: String,
+        val group: Tracks.Group,
+        val trackIndex: Int
+    )
+
+    @UnstableApi
+    private data class AudioTrack(
         val label: String,
         val group: Tracks.Group,
         val trackIndex: Int
@@ -203,12 +218,21 @@ class PlayerActivity : AppCompatActivity() {
         txtError = findViewById(R.id.txtError)
         txtNotice = findViewById(R.id.txtNotice)
         playerTools = findViewById(R.id.playerTools)
+        playerTopBar = findViewById(R.id.playerTopBar)
+        txtPlayerTitle = findViewById(R.id.txtPlayerTitle)
+        txtPlayerSubtitle = findViewById(R.id.txtPlayerSubtitle)
+        btnPlayerBack = findViewById(R.id.btnPlayerBack)
         btnQuality = findViewById(R.id.btnQuality)
         btnSpeed = findViewById(R.id.btnSpeed)
+        btnAudio = findViewById(R.id.btnAudio)
         btnSubs = findViewById(R.id.btnSubs)
         btnFullscreen = findViewById(R.id.btnFullscreen)
         btnDownload = findViewById(R.id.btnDownload)
         btnPip = findViewById(R.id.btnPip)
+
+        txtPlayerTitle.text = pageTitle.ifBlank { "VMOX PLAY" }
+        txtPlayerSubtitle.text = subtitle.ifBlank { "Reproductor" }
+        btnPlayerBack.setOnClickListener { finish() }
 
         historyStore = HistoryStore(this)
         speed = prefs().getFloat(KEY_SPEED, 1f)
@@ -241,18 +265,48 @@ class PlayerActivity : AppCompatActivity() {
             PlayerView.ControllerVisibilityListener { visibility ->
                 if (videoFound) {
                     playerTools.visibility = visibility
+                    playerTopBar.visibility = visibility
                 }
             }
         )
 
         btnQuality.setOnClickListener { showQualityMenu(it) }
         btnSpeed.setOnClickListener { showSpeedMenu(it) }
+        btnAudio.setOnClickListener { showAudioMenu(it) }
         btnSubs.setOnClickListener { showSubtitleMenu(it) }
         btnFullscreen.setOnClickListener { toggleFullscreen() }
         btnDownload.setOnClickListener { downloadCurrent() }
         btnPip.setOnClickListener { enterPip() }
         btnPip.isVisible = packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
         txtNotice.setOnClickListener { cancelNextEpisode() }
+        setupSkipGestures()
+    }
+
+    /** Doble toque en el centro: retrocede o avanza diez segundos. */
+    private fun setupSkipGestures() {
+        val detector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: MotionEvent): Boolean = true
+
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                if (!videoFound || !::player.isInitialized) return false
+                if (e.y < playerView.height * 0.18f || e.y > playerView.height * 0.82f) {
+                    return false
+                }
+                if (e.x < playerView.width / 2f) {
+                    player.seekBack()
+                    showNotice("−10 segundos")
+                } else {
+                    player.seekForward()
+                    showNotice("+10 segundos")
+                }
+                return true
+            }
+        })
+        // No consumimos el toque: PlayerView conserva su gesto normal para mostrar controles.
+        playerView.setOnTouchListener { _, event ->
+            detector.onTouchEvent(event)
+            false
+        }
     }
 
     private fun showQualityMenu(anchor: View) {
@@ -322,8 +376,13 @@ class PlayerActivity : AppCompatActivity() {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
             btnFullscreen.text = "⛶"
+            showSystemBars()
             showNotice("Ajustado a la pantalla")
         }
+    }
+
+    private fun showSystemBars() {
+        WindowInsetsControllerCompat(window, window.decorView).show(WindowInsetsCompat.Type.systemBars())
     }
 
     private fun hideSystemBars() {
@@ -352,6 +411,37 @@ class PlayerActivity : AppCompatActivity() {
             true
         }
         popup.show()
+    }
+
+    private fun showAudioMenu(anchor: View) {
+        if (audioTracks.isEmpty()) {
+            showNotice("Este vídeo no ofrece pistas de audio alternativas")
+            return
+        }
+        val popup = PopupMenu(this, anchor)
+        popup.menu.add(AUDIO_GROUP, AUDIO_AUTO, 0, "Automático")
+        audioTracks.forEachIndexed { index, track ->
+            popup.menu.add(AUDIO_GROUP, index + 1, index + 1, track.label)
+        }
+        popup.setOnMenuItemClickListener { item ->
+            val track = if (item.itemId == AUDIO_AUTO) null else audioTracks.getOrNull(item.itemId - 1)
+            applyAudio(track)
+            true
+        }
+        popup.show()
+    }
+
+    private fun applyAudio(track: AudioTrack?) {
+        val builder = player.trackSelectionParameters.buildUpon()
+        builder.clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+        builder.setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false)
+        if (track != null) {
+            builder.addOverride(TrackSelectionOverride(track.group.mediaTrackGroup, track.trackIndex))
+            showNotice("Audio: ${track.label}")
+        } else {
+            showNotice("Audio automático")
+        }
+        player.trackSelectionParameters = builder.build()
     }
 
     private fun applySubtitle(track: TextTrack?) {
@@ -383,6 +473,22 @@ class PlayerActivity : AppCompatActivity() {
             }
         }
         textTracks = list
+    }
+
+    private fun updateAudioTracks(tracks: Tracks) {
+        val list = ArrayList<AudioTrack>()
+        tracks.groups.forEach { group ->
+            if (group.type != C.TRACK_TYPE_AUDIO) return@forEach
+            for (index in 0 until group.length) {
+                val format = group.getTrackFormat(index)
+                val language = format.language?.takeIf { it.isNotBlank() && it != "und" }
+                val label = format.label?.takeIf { it.isNotBlank() }
+                    ?: language?.uppercase()
+                    ?: "Audio ${list.size + 1}"
+                list += AudioTrack(label, group, index)
+            }
+        }
+        audioTracks = list
     }
 
     // ---------------------------------------------------------------- Siguiente episodio
@@ -542,8 +648,11 @@ class PlayerActivity : AppCompatActivity() {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         if (isInPictureInPictureMode) {
             playerTools.visibility = View.GONE
+            playerTopBar.visibility = View.GONE
         } else if (videoFound) {
             playerTools.visibility = View.VISIBLE
+            playerTopBar.visibility = View.VISIBLE
+            playerView.showController()
             requestedOrientation = if (isFullscreen) {
                 ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             } else {
@@ -627,6 +736,7 @@ class PlayerActivity : AppCompatActivity() {
                 override fun onTracksChanged(tracks: Tracks) {
                     updateVideoHeights(tracks)
                     updateTextTracks(tracks)
+                    updateAudioTracks(tracks)
                 }
 
                 override fun onPlaybackStateChanged(playbackState: Int) {
@@ -636,6 +746,8 @@ class PlayerActivity : AppCompatActivity() {
         }
         playerView.player = player
         player.setPlaybackSpeed(speed)
+        player.setSeekBackIncrementMs(SKIP_INTERVAL_MS)
+        player.setSeekForwardIncrementMs(SKIP_INTERVAL_MS)
     }
 
     private fun updateVideoHeights(tracks: Tracks) {
@@ -733,6 +845,9 @@ class PlayerActivity : AppCompatActivity() {
         player.prepare()
         player.setPlaybackSpeed(speed)
         player.playWhenReady = true
+        playerTopBar.visibility = View.VISIBLE
+        playerTools.visibility = View.VISIBLE
+        playerView.showController()
 
         if (pendingResumeMs > 0) {
             player.seekTo(pendingResumeMs)
@@ -876,6 +991,8 @@ class PlayerActivity : AppCompatActivity() {
         errorPanel.visibility = View.GONE
         loadingPanel.visibility = View.VISIBLE
         playerTools.visibility = View.GONE
+        playerTopBar.visibility = View.GONE
+        audioTracks = emptyList()
         btnQuality.text = getString(R.string.quality_auto)
 
         handler.removeCallbacks(probeRunnable)
@@ -1277,6 +1394,9 @@ class PlayerActivity : AppCompatActivity() {
 
         private const val SUBTITLE_GROUP = 2
         private const val SUBTITLES_OFF = 0
+        private const val AUDIO_GROUP = 3
+        private const val AUDIO_AUTO = 0
+        private const val SKIP_INTERVAL_MS = 10_000L
 
         private const val TAG = "VMOXPlayer"
 
