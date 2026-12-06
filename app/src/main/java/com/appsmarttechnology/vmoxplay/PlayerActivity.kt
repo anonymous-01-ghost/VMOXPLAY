@@ -343,6 +343,9 @@ class PlayerActivity : AppCompatActivity() {
             null
         }
 
+        // El engranaje abre el panel propio con Calidad, Audio y Velocidad.
+        settingsButton?.setOnClickListener { showSettingsMenu(it) }
+
         val more = TextView(this).apply {
             text = "⋮"
             textSize = 25f
@@ -402,6 +405,22 @@ class PlayerActivity : AppCompatActivity() {
             playerContainer.addView(more, params)
         }
         btnMore = more
+    }
+
+    private fun showSettingsMenu(anchor: View) {
+        val popup = PopupMenu(this, anchor)
+        popup.menu.add(Menu.NONE, 1, 0, "Calidad")
+        popup.menu.add(Menu.NONE, 2, 1, "Audio")
+        popup.menu.add(Menu.NONE, 3, 2, "Velocidad")
+        popup.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                1 -> showQualityMenu(anchor)
+                2 -> showAudioMenu(anchor)
+                3 -> showSpeedMenu(anchor)
+            }
+            true
+        }
+        popup.show()
     }
 
     private fun showMoreMenu(anchor: View) {
