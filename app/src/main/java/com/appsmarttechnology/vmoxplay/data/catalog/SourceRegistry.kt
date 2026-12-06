@@ -107,20 +107,8 @@ object SourceRegistry {
         )
     )
 
-    /** Páginas Next.js: su buscador está roto, se localizan por búsqueda web (w1…w9). */
-    val WEB_SOURCES = listOf(
-        Source("w1", "w1", "321MoviesFree", "ww20.321moviesfree.com", SourceKind.WEB, verified = true),
-        Source("w2", "w2", "PeliculaPlay", "peliculaplay.com", SourceKind.WEB, verified = true),
-        Source("w3", "w3", "123Pelicula", "ver.123pelicula.com", SourceKind.WEB, verified = true),
-        Source("w4", "w4", "Cuevana4BR", "es.cuevana4br.com", SourceKind.WEB, verified = true),
-        Source("w5", "w5", "123FlmsFree", "ww1.123flmsfree.com", SourceKind.WEB, verified = true),
-        Source("w6", "w6", "DramasFree", "www3.dramasfree.com", SourceKind.WEB, verified = true),
-        Source("w7", "w7", "PlaysPelis", "video.playspelis.com", SourceKind.WEB, verified = true),
-        Source("w8", "w8", "Cuevana19", "play.cuevana19.com", SourceKind.WEB, verified = true),
-        Source("w9", "w9", "SoloLatino", "latino.solo-latino.com", SourceKind.WEB, verified = true)
-    )
     /** Fuentes activas. */
-    val all: List<Source> = listOf(PELISPLUS) + HTML_SOURCES + listOf(LATANIME, TIOANIME, PLUTO) + WEB_SOURCES
+    val all: List<Source> = listOf(PELISPLUS) + HTML_SOURCES + listOf(LATANIME, TIOANIME, PLUTO)
 
     /** Páginas que de verdad se consultan al buscar (verificadas). */
     val searchable: List<Source> = all.filter { it.enabled && it.verified }

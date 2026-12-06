@@ -34,7 +34,6 @@ import com.appsmarttechnology.vmoxplay.data.catalog.CatalogIndexer
 import com.appsmarttechnology.vmoxplay.data.catalog.HtmlSourceEngine
 import com.appsmarttechnology.vmoxplay.data.catalog.IndexedTitle
 import com.appsmarttechnology.vmoxplay.data.catalog.PlutoEngine
-import com.appsmarttechnology.vmoxplay.data.catalog.WebSearchEngine
 import com.appsmarttechnology.vmoxplay.data.catalog.SourceKind
 import com.appsmarttechnology.vmoxplay.data.catalog.SourceRegistry
 import com.appsmarttechnology.vmoxplay.data.catalog.WebSourceEngine
@@ -554,23 +553,6 @@ class MainActivity : AppCompatActivity() {
                 cacheTitles(found)
                 adapter.append(found)
                 txtStatus.text = "${adapter.itemCount} resultados · otras páginas incluidas"
-            }
-        }
-
-        // 1b) Páginas sin buscador: se localizan mediante búsqueda web.
-        val webSearchSources = extra.filter { it.kind == SourceKind.WEB }
-        if (webSearchSources.isNotEmpty()) {
-            txtStatus.text = "Buscando en la web…"
-            val webFound = withContext(Dispatchers.IO) {
-                runCatching { WebSearchEngine.search(query, webSearchSources) }
-                    .getOrDefault(emptyList())
-            }.filter { matchesTab(it.kind, wanted) }
-            android.util.Log.d("VMOXWebSearch", "web: ${webFound.size}")
-            if (webFound.isNotEmpty()) {
-                added += webFound.size
-                cacheTitles(webFound)
-                adapter.append(webFound)
-                txtStatus.text = "${adapter.itemCount} resultados · búsqueda web"
             }
         }
 
