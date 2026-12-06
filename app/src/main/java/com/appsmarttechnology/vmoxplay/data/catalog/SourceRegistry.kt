@@ -45,6 +45,18 @@ object SourceRegistry {
         verified = true
     )
 
+    /** Latanime: anime en español latino y subtitulado. Requiere DNS sin bloqueo. */
+    val LATANIME = Source(
+        id = "lat",
+        label = "LAT",
+        name = "Latanime",
+        domain = "latanime.org",
+        kind = SourceKind.HTML,
+        searchPath = "/buscar?q=",
+        detailPaths = listOf("/anime/"),
+        verified = true
+    )
+
     /** Pluto TV (servicio oficial gratuito): búsqueda por HTML y player en WebView. */
     val PLUTO = Source(
         id = "ptv",
@@ -95,7 +107,7 @@ object SourceRegistry {
     )
 
     /** Fuentes activas. */
-    val all: List<Source> = listOf(PELISPLUS) + HTML_SOURCES + listOf(PLUTO) + PENDING_SOURCES
+    val all: List<Source> = listOf(PELISPLUS) + HTML_SOURCES + listOf(LATANIME, PLUTO) + PENDING_SOURCES
 
     /** Páginas que de verdad se consultan al buscar (verificadas). */
     val searchable: List<Source> = all.filter { it.enabled && it.verified }

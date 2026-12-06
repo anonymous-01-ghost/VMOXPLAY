@@ -89,13 +89,18 @@ object HtmlSourceEngine {
                 // "recomendados" que aparecen antes que los resultados reales.
                 if (query != null && !matchesQuery(title, query)) continue
 
-                val isSeries = path.contains("serie")
+                val isAnime = path.contains("/anime/")
+                val isSeries = isAnime || path.contains("serie")
                 results += SearchResult(
                     title = title,
                     pageUrl = pageUrl,
                     posterUrl = posterOf(image),
                     year = Regex("(19|20)\\d{2}").find(title)?.value,
-                    kind = if (isSeries) "Serie" else "Película",
+                    kind = when {
+                        isAnime -> "Anime"
+                        isSeries -> "Serie"
+                        else -> "Película"
+                    },
                     sourceId = source.id,
                     sourceLabel = source.label
                 )
