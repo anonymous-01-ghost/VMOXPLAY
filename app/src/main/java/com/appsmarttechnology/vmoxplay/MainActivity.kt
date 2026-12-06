@@ -632,8 +632,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** En la pestaña Series se incluyen también los animes. */
-    private fun matchesTab(kind: String, wanted: String): Boolean =
-        kind == wanted || (wanted == "Serie" && kind == "Anime")
+    private fun matchesTab(kind: String, wanted: String): Boolean = kind == wanted
 
     private fun openDetail(result: SearchResult) {
         val sourceId = result.sourceId

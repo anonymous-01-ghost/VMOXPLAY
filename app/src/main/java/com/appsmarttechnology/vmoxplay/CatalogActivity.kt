@@ -2,282 +2,733 @@ package com.appsmarttechnology.vmoxplay
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.webkit.WebView
+import android.widget.Button
 import android.widget.EditText
-import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.isVisible
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
+import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.appsmarttechnology.vmoxplay.data.CatalogApi
+import com.appsmarttechnology.vmoxplay.data.CatalogPage
+import com.appsmarttechnology.vmoxplay.data.DomSearchEngine
+import com.appsmarttechnology.vmoxplay.data.DownloadStore
+import com.appsmarttechnology.vmoxplay.data.FavoritesStore
+import com.appsmarttechnology.vmoxplay.data.HistoryEntry
+import com.appsmarttechnology.vmoxplay.data.HistoryStore
+import com.appsmarttechnology.vmoxplay.data.HttpSearchEngine
 import com.appsmarttechnology.vmoxplay.data.SearchResult
+import com.appsmarttechnology.vmoxplay.data.catalog.CatalogDb
+import com.appsmarttechnology.vmoxplay.data.catalog.CatalogIndexer
 import com.appsmarttechnology.vmoxplay.data.catalog.HtmlSourceEngine
+import com.appsmarttechnology.vmoxplay.data.catalog.IndexedTitle
 import com.appsmarttechnology.vmoxplay.data.catalog.PlutoEngine
+import com.appsmarttechnology.vmoxplay.data.catalog.Source
+import com.appsmarttechnology.vmoxplay.data.catalog.SourceKind
 import com.appsmarttechnology.vmoxplay.data.catalog.SourceRegistry
-import com.appsmarttechnology.vmoxplay.ui.MovieAdapter
-import kotlinx.coroutines.Dispatchers
+import com.appsmarttechnology.vmoxplay.data.catalog.WebSourceEngine
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import com.appsmarttechnology.vmoxplay.ui.DownloadAdapter
+import com.appsmarttechnology.vmoxplay.ui.HistoryAdapter
+import com.appsmarttechnology.vmoxplay.ui.MovieAdapter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Galería de una sección (Películas, Series, Doramas o Animes) con buscador y chips de género. */
-class CatalogActivity : AppCompatActivity() {
+/**
+ * Portada con tres secciones: Películas, Series y Mi lista (continuar viendo + favoritos).
+ */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+class MainActivity : AppCompatActivity() {
 
-    private var kind: String = "movie"
-    private var nextPage: Int? = 1
-    private var loading = false
-    private var selectedGenre: String? = null
-    private val loaded = ArrayList<SearchResult>()
-    private val chipsData = ArrayList<Pair<String, String>>()
+    private enum class Tab { MOVIES, SERIES, DOWNLOADS, MY_LIST }
+
+    private lateinit var inputQuery: EditText
+    private lateinit var searchRow: View
+    private lateinit var recyclerMovies: RecyclerView
+    private lateinit var recyclerHistory: RecyclerView
+    private lateinit var historySection: View
+    private lateinit var progressSearch: ProgressBar
+    private lateinit var txtStatus: TextView
+    private lateinit var txtEmpty: TextView
+    private lateinit var tabMovies: TextView
+    private lateinit var tabSeries: TextView
+    private lateinit var tabDownloads: TextView
+    private lateinit var tabMyList: TextView
+    private lateinit var recyclerDownloads: RecyclerView
+    private lateinit var btnRefreshCatalog: TextView
+    private lateinit var catalogDb: CatalogDb
+    private lateinit var searchWebView: WebView
+
     private lateinit var adapter: MovieAdapter
-    private lateinit var progress: ProgressBar
-    private lateinit var chipsContainer: LinearLayout
+    private lateinit var historyAdapter: HistoryAdapter
+    private lateinit var downloadAdapter: DownloadAdapter
+    private lateinit var historyStore: HistoryStore
+    private lateinit var favoritesStore: FavoritesStore
+    private lateinit var domEngine: DomSearchEngine
+    private var catalogStatus: String = ""
+
+    private val downloadHandler = Handler(Looper.getMainLooper())
+    private val downloadPoll = object : Runnable {
+        override fun run() {
+            refreshDownloads()
+            downloadHandler.postDelayed(this, 1_000)
+        }
+    }
+
+    private var currentTab = Tab.MOVIES
+    private var searchJob: Job? = null
+    private var loadJob: Job? = null
+    private var nextPage: Int? = null
+    private var isLoading = false
+    private var isSearching = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_catalog)
+        setContentView(R.layout.activity_main)
 
-        kind = intent.getStringExtra(EXTRA_KIND) ?: "movie"
-        val title = intent.getStringExtra(EXTRA_TITLE) ?: "Catálogo"
+        inputQuery = findViewById(R.id.inputQuery)
+        searchRow = findViewById(R.id.searchRow)
+        recyclerMovies = findViewById(R.id.recyclerMovies)
+        recyclerHistory = findViewById(R.id.recyclerHistory)
+        historySection = findViewById(R.id.historySection)
+        progressSearch = findViewById(R.id.progressSearch)
+        txtStatus = findViewById(R.id.txtStatus)
+        txtEmpty = findViewById(R.id.txtEmpty)
+        tabMovies = findViewById(R.id.tabMovies)
+        tabSeries = findViewById(R.id.tabSeries)
+        tabDownloads = findViewById(R.id.tabDownloads)
+        tabMyList = findViewById(R.id.tabMyList)
+        recyclerDownloads = findViewById(R.id.recyclerDownloads)
+        searchWebView = findViewById(R.id.searchWebView)
 
-        findViewById<TextView>(R.id.btnBack).setOnClickListener { finish() }
-        findViewById<TextView>(R.id.txtCatalogTitle).text = title
-        progress = findViewById(R.id.progressCatalog)
-        chipsContainer = findViewById(R.id.chipsContainer)
+        historyStore = HistoryStore(this)
+        favoritesStore = FavoritesStore(this)
+        catalogDb = CatalogDb(this)
 
-        val recycler = findViewById<RecyclerView>(R.id.recyclerCatalog)
-        recycler.layoutManager = GridLayoutManager(this, 3)
         adapter = MovieAdapter(::openDetail)
-        recycler.adapter = adapter
+        recyclerMovies.layoutManager = GridLayoutManager(this, 3)
+        recyclerMovies.adapter = adapter
 
-        recycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {
-            override fun onScrolled(rv: RecyclerView, dx: Int, dy: Int) {
-                if (dy <= 0) return
-                val lm = rv.layoutManager as? GridLayoutManager ?: return
-                if (lm.findLastVisibleItemPosition() >= adapter.itemCount - 6) loadNext()
+        historyAdapter = HistoryAdapter(::openHistoryEntry)
+        recyclerHistory.layoutManager =
+            LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
+        recyclerHistory.adapter = historyAdapter
+
+        downloadAdapter = DownloadAdapter(::openDownload, ::deleteDownload)
+        recyclerDownloads.layoutManager = LinearLayoutManager(this)
+        recyclerDownloads.adapter = downloadAdapter
+
+        domEngine = DomSearchEngine(searchWebView).apply { configure() }
+
+        findViewById<Button>(R.id.btnSearch).setOnClickListener { startSearch() }
+        btnRefreshCatalog = findViewById(R.id.btnRefreshCatalog)
+        btnRefreshCatalog.setOnClickListener {
+            if (CatalogIndexer.isIndexing) {
+                toast("El catálogo ya se está actualizando")
+                return@setOnClickListener
+            }
+            txtStatus.text = "Actualizando catálogo local…"
+            lifecycleScope.launch {
+                CatalogIndexer.reindex(this@MainActivity) { status ->
+                    runOnUiThread {
+                        catalogStatus = status
+                        if (currentTab == Tab.MY_LIST) txtStatus.text = status
+                    }
+                }
+                runOnUiThread { loadMyList() }
+            }
+        }
+        inputQuery.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_SEARCH) {
+                startSearch()
+                true
+            } else {
+                false
+            }
+        }
+
+        recyclerMovies.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                if (dy <= 0 || isSearching || isLoading) return
+                if (!recyclerView.canScrollVertically(1)) loadNextPage()
             }
         })
 
-        BottomBar.bind(this, kind)
+        tabMovies.setOnClickListener { selectTab(Tab.MOVIES) }
+        tabSeries.setOnClickListener { selectTab(Tab.SERIES) }
+        tabDownloads.setOnClickListener { selectTab(Tab.DOWNLOADS) }
+        tabMyList.setOnClickListener { selectTab(Tab.MY_LIST) }
 
-        val catalogSearch = findViewById<EditText>(R.id.catalogSearch)
-        findViewById<TextView>(R.id.btnCatalogSearch).setOnClickListener {
-            runSearch(catalogSearch.text.toString().trim())
-        }
-        catalogSearch.setOnEditorActionListener { _, _, _ ->
-            runSearch(catalogSearch.text.toString().trim())
-            true
+        selectTab(Tab.MOVIES)
+        applyTabExtra(intent)
+
+        val initialQuery = intent.getStringExtra(EXTRA_QUERY)
+        if (!initialQuery.isNullOrBlank()) {
+            inputQuery.setText(initialQuery)
+            startSearch()
         }
 
-        loadGenres()
-        loadNext()
-    }
-
-    /** Busca dentro de esta sección y filtra por su tipo. */
-    private fun runSearch(query: String) {
-        if (query.isBlank()) {
-            loaded.clear()
-            nextPage = 1
-            loadNext()
-            return
-        }
+        // Indexado del catálogo en segundo plano (reanudable entre arranques).
         lifecycleScope.launch {
-            progress.visibility = View.VISIBLE
-            // P1 + el resto de páginas activas (v3, LAT, TIO, Pluto), cada una filtrada por tipo.
-            val results = coroutineScope {
-                val p1 = async(Dispatchers.IO) {
-                    runCatching { CatalogApi.search(query) }.getOrDefault(emptyList())
+            CatalogIndexer.ensureIndexed(this@MainActivity) { status ->
+                runOnUiThread {
+                    catalogStatus = status
+                    if (currentTab == Tab.MY_LIST) txtStatus.text = status
                 }
-                val others = SourceRegistry.searchable
-                    .filter { it.id != SourceRegistry.PELISPLUS.id }
-                    .map { source ->
-                        async(Dispatchers.IO) {
-                            runCatching {
-                                if (source.id == SourceRegistry.PLUTO.id) {
-                                    PlutoEngine.search(source, query)
-                                } else {
-                                    HtmlSourceEngine.search(source, query)
-                                }
-                            }.getOrDefault(emptyList())
-                        }
+            }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        when (currentTab) {
+            Tab.MY_LIST -> loadMyList()
+            Tab.DOWNLOADS -> loadDownloads()
+            else -> Unit
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        downloadHandler.removeCallbacks(downloadPoll)
+    }
+
+    // ---------------------------------------------------------------- Pestañas
+
+    private fun selectTab(tab: Tab) {
+        if (searchJob?.isActive == true) searchJob?.cancel()
+        if (loadJob?.isActive == true) loadJob?.cancel()
+        downloadHandler.removeCallbacks(downloadPoll)
+        isLoading = false
+
+        currentTab = tab
+        isSearching = false
+        nextPage = null
+        inputQuery.setText("")
+        inputQuery.clearFocus()
+        hideKeyboard()
+
+        tabMovies.setTextColor(color(if (tab == Tab.MOVIES) R.color.accent else R.color.text_muted))
+        tabSeries.setTextColor(color(if (tab == Tab.SERIES) R.color.accent else R.color.text_muted))
+        tabDownloads.setTextColor(color(if (tab == Tab.DOWNLOADS) R.color.accent else R.color.text_muted))
+        tabMyList.setTextColor(color(if (tab == Tab.MY_LIST) R.color.accent else R.color.text_muted))
+
+        searchRow.isVisible = tab == Tab.MOVIES || tab == Tab.SERIES
+        historySection.isVisible = tab == Tab.MY_LIST
+        btnRefreshCatalog.isVisible = tab == Tab.MY_LIST
+        recyclerMovies.isVisible = tab != Tab.DOWNLOADS
+        recyclerDownloads.isVisible = tab == Tab.DOWNLOADS
+        progressSearch.isVisible = false
+        txtEmpty.isVisible = false
+        adapter.submit(emptyList())
+
+        when (tab) {
+            Tab.MOVIES -> {
+                txtStatus.text = getString(R.string.catalog_movies)
+                loadCatalog("movie", reset = true)
+            }
+
+            Tab.SERIES -> {
+                txtStatus.text = getString(R.string.catalog_series)
+                loadCatalog("serie", reset = true)
+            }
+
+            Tab.DOWNLOADS -> loadDownloads()
+            Tab.MY_LIST -> loadMyList()
+        }
+    }
+
+    // ---------------------------------------------------------------- Descargas
+
+    private fun loadDownloads() {
+        DownloadStore.resume(this)
+        refreshDownloads()
+        downloadHandler.removeCallbacks(downloadPoll)
+        downloadHandler.postDelayed(downloadPoll, 1_000)
+    }
+
+    private fun refreshDownloads() {
+        if (currentTab != Tab.DOWNLOADS) return
+        val entries = DownloadStore.entries(this)
+        downloadAdapter.submit(entries)
+
+        val completed = entries.count { it.isCompleted }
+        val active = entries.count { it.isActive }
+        txtStatus.text = when {
+            entries.isEmpty() -> "Sin descargas todavía"
+            active > 0 -> "$completed descargadas · $active en curso"
+            else -> "$completed descargas disponibles sin conexión"
+        }
+
+        if (entries.isEmpty()) {
+            showEmpty("Descarga un vídeo desde el reproductor con el botón ⤓ y aparecerá aquí.")
+        } else {
+            txtEmpty.isVisible = false
+        }
+    }
+
+    private fun openDownload(entry: DownloadStore.Entry) {
+        if (!entry.isCompleted) {
+            if (entry.isFailed) {
+                retryDownload(entry)
+            } else {
+                toast("La descarga todavía no ha terminado.")
+            }
+            return
+        }
+        val intent = Intent(this, PlayerActivity::class.java)
+            .putExtra(PlayerActivity.EXTRA_PAGE_URL, entry.pageUrl.ifBlank { entry.url })
+            .putExtra(PlayerActivity.EXTRA_HISTORY_KEY, entry.historyKey)
+            .putExtra(PlayerActivity.EXTRA_TITLE, entry.title)
+            .putExtra(PlayerActivity.EXTRA_SUBTITLE, entry.subtitle)
+            .putExtra(PlayerActivity.EXTRA_POSTER, entry.poster)
+            .putExtra(PlayerActivity.EXTRA_PLAYER_URL, entry.url)
+        startActivity(intent)
+    }
+
+    private fun retryDownload(entry: DownloadStore.Entry) {
+        DownloadStore.start(
+            this,
+            entry.url,
+            entry.title,
+            entry.subtitle,
+            entry.poster,
+            entry.pageUrl,
+            entry.historyKey
+        )
+        toast("Reintentando descarga…")
+        refreshDownloads()
+    }
+
+    private fun deleteDownload(entry: DownloadStore.Entry) {
+        DownloadStore.remove(this, entry.id)
+        toast("Descarga eliminada")
+        refreshDownloads()
+    }
+
+    private fun toast(message: String) {
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun loadCatalog(kind: String, reset: Boolean) {
+        if (isLoading) return
+        val page = if (reset) 1 else nextPage ?: return
+        isLoading = true
+        if (reset) {
+            progressSearch.isVisible = true
+            txtEmpty.isVisible = false
+        }
+
+        loadJob = lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    if (kind == "serie") {
+                        // La pestaña Series incluye series y también animes.
+                        val series = CatalogApi.list("serie", page)
+                        val anime = CatalogApi.list("anime", page)
+                        CatalogPage(
+                            series.items + anime.items,
+                            series.nextPage,
+                            series.totalPages
+                        )
+                    } else {
+                        CatalogApi.list(kind, page)
                     }
-                p1.await() + others.awaitAll().flatten()
+                }.getOrNull()
             }
-            progress.visibility = View.GONE
-            nextPage = null
-            loaded.clear()
-            val expected = normalizeKind(kind)
-            val matches = results
-                .filter { normalizeKind(it.kind) == expected }
-                .distinctBy { it.title.lowercase() + "|" + it.pageUrl }
+            isLoading = false
+            progressSearch.isVisible = false
+
+            if (result == null || result.items.isEmpty()) {
+                if (reset) {
+                    txtStatus.text = getString(R.string.catalog_error)
+                    showEmpty("No hay contenido disponible ahora mismo.")
+                }
+                return@launch
+            }
+
+            if (reset) adapter.submit(result.items) else adapter.append(result.items)
+            nextPage = result.nextPage
+            txtStatus.text = if (kind == "movie") {
+                "${adapter.itemCount} películas · desliza para ver más"
+            } else {
+                "${adapter.itemCount} series · desliza para ver más"
+            }
+        }
+    }
+
+    private fun loadNextPage() {
+        if (currentTab == Tab.MY_LIST || isSearching) return
+        val kind = if (currentTab == Tab.MOVIES) "movie" else "serie"
+        if (nextPage == null) return
+        loadCatalog(kind, reset = false)
+    }
+
+    private fun loadMyList() {
+        val favorites = favoritesStore.all()
+        adapter.submit(favorites.map { it.toSearchResult() })
+        historyAdapter.submit(historyStore.recent(12))
+        historySection.isVisible = historyAdapter.itemCount > 0
+
+        val catalogTotal = runCatching { catalogDb.countTitles() }.getOrDefault(0)
+
+        txtStatus.text = buildString {
+            append(
+                when {
+                    favorites.isEmpty() && historyAdapter.itemCount == 0 ->
+                        "Aún no tienes favoritos ni historial."
+
+                    favorites.isEmpty() ->
+                        "Sin favoritos todavía · ${historyAdapter.itemCount} en curso"
+
+                    else ->
+                        "${favorites.size} favoritos · ${historyAdapter.itemCount} en curso"
+                }
+            )
+            if (catalogTotal > 0) append(" · catálogo: $catalogTotal títulos")
+        }
+        if (CatalogIndexer.isIndexing && catalogStatus.isNotBlank()) {
+            txtStatus.text = catalogStatus
+        }
+
+        if (favorites.isEmpty()) {
+            showEmpty("Marca títulos con la estrella de su ficha para tenerlos aquí.")
+        } else {
+            txtEmpty.isVisible = false
+        }
+    }
+
+    // ---------------------------------------------------------------- Búsqueda
+
+    private fun startSearch() {
+        val raw = inputQuery.text.toString().trim()
+        if (raw.isEmpty()) {
+            txtStatus.text = getString(R.string.search_empty_query)
+            return
+        }
+
+        if (raw.startsWith("http://", true) || raw.startsWith("https://", true)) {
+            openDetail(SearchResult(title = "Enlace directo", pageUrl = raw, kind = "Enlace"))
+            return
+        }
+
+        hideKeyboard()
+        inputQuery.clearFocus()
+        searchJob?.cancel()
+        loadJob?.cancel()
+        isLoading = false
+        isSearching = true
+        nextPage = null
+        progressSearch.isVisible = true
+        txtEmpty.isVisible = false
+        txtStatus.text = getString(R.string.search_searching, raw)
+
+        searchJob = lifecycleScope.launch {
+            val wanted = if (currentTab == Tab.SERIES) "Serie" else "Película"
+
+            // 1) Catálogo local: instantáneo y de todas las fuentes indexadas.
+            val local = withContext(Dispatchers.IO) {
+                runCatching { catalogDb.search(raw, 150) }.getOrDefault(emptyList())
+            }.filter { matchesTab(it.kind, wanted) }
+
+            var combined = local
+            var usedLive = false
+
+            // 2) Si el catálogo local no tiene suficientes resultados, buscar en vivo.
+            if (local.size < MIN_LOCAL_RESULTS) {
+                usedLive = true
+                val apiResults = withContext(Dispatchers.IO) {
+                    runCatching { CatalogApi.search(raw) }.getOrDefault(emptyList())
+                }
+
+                val htmlResults = if (apiResults.isEmpty()) {
+                    withContext(Dispatchers.IO) {
+                        runCatching { HttpSearchEngine.search(raw) }.getOrDefault(emptyList())
+                    }
+                } else {
+                    emptyList()
+                }
+
+                val live = when {
+                    apiResults.isNotEmpty() -> apiResults
+                    htmlResults.isNotEmpty() -> htmlResults
+                    else -> withContext(Dispatchers.Main) { domEngine.search(raw) }
+                }
+
+                // Etiquetar origen y guardar en el catálogo para próximas búsquedas.
+                val tagged = live.map {
+                    it.copy(
+                        sourceId = SourceRegistry.PELISPLUS.id,
+                        sourceLabel = SourceRegistry.PELISPLUS.label
+                    )
+                }
+                if (tagged.isNotEmpty()) {
+                    val indexed = tagged.map {
+                        IndexedTitle(
+                            sourceId = SourceRegistry.PELISPLUS.id,
+                            title = it.title,
+                            year = it.year,
+                            kind = if (it.kind == "Serie" || it.kind == "Anime") "serie" else "movie",
+                            url = it.pageUrl,
+                            poster = it.posterUrl
+                        )
+                    }
+                    withContext(Dispatchers.IO) { catalogDb.insertTitles(indexed) }
+                }
+
+                val seen = local.map { it.pageUrl }.toHashSet()
+                combined = local + tagged.filter { seen.add(it.pageUrl) }
+            }
+
+            val filtered = combined.filter { matchesTab(it.kind, wanted) }
+
+            progressSearch.isVisible = false
+            adapter.submit(filtered)
+
+            txtStatus.text = when {
+                filtered.isEmpty() && combined.isNotEmpty() ->
+                    "Sin resultados en ${if (wanted == "Serie") "Series" else "Películas"}."
+
+                filtered.isEmpty() -> "Sin resultados para «$raw»."
+                !usedLive -> "${filtered.size} resultados para «$raw» · catálogo local"
+                else -> "${filtered.size} resultados para «$raw» · toca uno para ver la ficha."
+            }
+            if (filtered.isEmpty()) {
+                showEmpty("Prueba con otro título o cambia de pestaña.")
+            }
+
+            // 3) Buscar también en las páginas v1…v9 (plataforma Next.js) vía WebView.
+            if (currentTab == Tab.MOVIES || currentTab == Tab.SERIES) {
+                searchExtraSources(raw, wanted)
+            }
+        }
+    }
+
+    /**
+     * Busca en las páginas adicionales verificadas y va añadiendo resultados con su
+     * etiqueta (v1, v2…). Las HTML se consultan en paralelo; las Next.js por WebView.
+     */
+    private suspend fun searchExtraSources(query: String, wanted: String) {
+        val extra = SourceRegistry.searchable.filter { it.id != SourceRegistry.PELISPLUS.id }
+        if (extra.isEmpty()) return
+        var added = 0
+
+        // 1) Páginas HTML (y Pluto por su API): rápidas y en paralelo.
+        val htmlSources = extra.filter {
+            it.kind == SourceKind.HTML && it.id != SourceRegistry.PLUTO.id
+        }
+        val plutoSources = extra.filter { it.id == SourceRegistry.PLUTO.id }
+        if (htmlSources.isNotEmpty() || plutoSources.isNotEmpty()) {
+            txtStatus.text = "Buscando en otras páginas…"
+            // Se guarda el resultado por fuente para reintentar con WebView las que
+            // respondan vacío (algunas webs bloquean la petición directa).
+            val perSource = LinkedHashMap<Source, List<SearchResult>>()
+            val rawCounts = LinkedHashMap<Source, Int>()
+            coroutineScope {
+                val jobs = htmlSources.map { source ->
+                    async {
+                        val raw = runCatching { HtmlSourceEngine.search(source, query) }
+                            .getOrDefault(emptyList())
+                        rawCounts[source] = raw.size
+                        perSource[source] = raw.filter { matchesTab(it.kind, wanted) }
+                    }
+                }
+                val plutoJobs = plutoSources.map { source ->
+                    async {
+                        val results = runCatching { PlutoEngine.search(source, query) }
+                            .getOrDefault(emptyList())
+                            .filter { matchesTab(it.kind, wanted) }
+                        perSource[source] = results
+                    }
+                }
+                (jobs + plutoJobs).awaitAll()
+            }
+            val found = ArrayList<SearchResult>()
+            perSource.forEach { (_, results) -> found += results }
+
+            // Respaldo por WebView para las fuentes que no devolvieron nada.
+            val failed = htmlSources.filter { (rawCounts[it] ?: 0) == 0 }
+            if (failed.isNotEmpty()) {
+                val engine = WebSourceEngine(searchWebView)
+                for (source in failed) {
+                    txtStatus.text = "Buscando en ${source.label}…"
+                    val results = runCatching { engine.search(source, query) }
+                        .getOrDefault(emptyList())
+                        .filter { matchesTab(it.kind, wanted) }
+                    android.util.Log.d("VMOXHtml", "${source.label} (WebView): ${results.size}")
+                    if (results.isNotEmpty()) found += results
+                }
+            }
+
             android.util.Log.d(
-                "VMOXCat",
-                "buscar «$query» en $kind: ${results.size} resultados, ${matches.size} coinciden (todas las páginas)"
+                "VMOXHtml",
+                "HTML: ${found.size} resultados de ${htmlSources.size} páginas"
             )
-            loaded += matches
-            selectedGenre = null
-            refreshChips()
-            adapter.submit(loaded)
-        }
-    }
-
-    /** Normaliza el tipo: la API usa "movie"/"serie"/"anime" y la ficha "Película"/"Serie"/"Anime". */
-    private fun normalizeKind(raw: String?): String {
-        val value = raw.orEmpty().lowercase()
-        return when {
-            value.startsWith("movie") || value.startsWith("pel") -> "movie"
-            value.startsWith("serie") -> "serie"
-            value.startsWith("anime") || value.startsWith("anim") -> "anime"
-            value.startsWith("dorama") -> "dorama"
-            else -> "otro"
-        }
-    }
-
-    /** Solo lo que corresponde a la sección: nada de mezclar películas con series. */
-    private fun kindMatches(resultKind: String?, section: String): Boolean {
-        val expected = when (section) {
-            "movie" -> "movie"
-            "serie" -> "serie"
-            "anime" -> "anime"
-            else -> "dorama"
-        }
-        return normalizeKind(resultKind) == expected
-    }
-
-    private fun loadGenres() {
-        if (kind == "dorama") return
-        lifecycleScope.launch {
-            val genres = withContext(Dispatchers.IO) {
-                runCatching { CatalogApi.genres(kind) }.getOrDefault(emptyList())
+            if (found.isNotEmpty()) {
+                added += found.size
+                cacheTitles(found)
+                adapter.append(found)
+                txtStatus.text = "${adapter.itemCount} resultados · otras páginas incluidas"
             }
-            if (genres.isEmpty()) return@launch
-            chipsData.clear()
-            chipsData.addAll(genres)
-            refreshChips()
+        }
+
+        // 2) Páginas Next.js por WebView (secuencial, con límite).
+        val webSources = extra.filter { it.kind == SourceKind.NEXTJS }
+        if (webSources.isNotEmpty() && adapter.itemCount < 40) {
+            val engine = WebSourceEngine(searchWebView)
+            webSources.forEachIndexed { index, source ->
+                if (adapter.itemCount >= 40) return@forEachIndexed
+                txtStatus.text = "Buscando en ${source.label}… (${index + 1}/${webSources.size})"
+
+                val results = runCatching { engine.search(source, query) }
+                    .getOrDefault(emptyList())
+                    .filter { matchesTab(it.kind, wanted) }
+
+                android.util.Log.d("VMOXWeb", "${source.label}: ${results.size} resultados")
+
+                if (results.isNotEmpty()) {
+                    added += results.size
+                    cacheTitles(results)
+                    adapter.append(results)
+                    txtStatus.text = "${adapter.itemCount} resultados · incluye ${source.label}"
+                }
+            }
+        }
+
+        txtStatus.text = when {
+            added > 0 -> "${adapter.itemCount} resultados para «$query» · $added de otras páginas"
+            else -> "${adapter.itemCount} resultados para «$query»"
         }
     }
 
-    private fun addChip(label: String, slug: String?) {
-        val chip = TextView(this).apply {
-            text = label
-            textSize = 12f
-            setTextColor(
-                ContextCompat.getColor(
-                    this@CatalogActivity,
-                    if (selectedGenre == slug) R.color.on_accent else R.color.text_primary
+    private suspend fun cacheTitles(items: List<SearchResult>) {
+        withContext(Dispatchers.IO) {
+            catalogDb.insertTitles(items.map {
+                IndexedTitle(
+                    sourceId = it.sourceId ?: SourceRegistry.PELISPLUS.id,
+                    title = it.title,
+                    year = it.year,
+                    kind = if (it.kind == "Serie" || it.kind == "Anime") "serie" else "movie",
+                    url = it.pageUrl,
+                    poster = it.posterUrl
                 )
-            )
-            setBackgroundColor(
-                ContextCompat.getColor(
-                    this@CatalogActivity,
-                    if (selectedGenre == slug) R.color.accent else R.color.panel_high
-                )
-            )
-            setPadding(dp(12), dp(7), dp(12), dp(7))
-            setOnClickListener { selectGenre(slug) }
-        }
-        chipsContainer.addView(chip, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { marginEnd = dp(8) })
-    }
-
-    private fun refreshChips() {
-        chipsContainer.removeAllViews()
-        addChip("Todos", null)
-        chipsData.forEach { (slug, name) -> addChip(name, slug) }
-    }
-
-    private fun selectGenre(slug: String?) {
-        selectedGenre = slug
-        refreshChips()
-        if (slug == null) {
-            loaded.clear()
-            nextPage = 1
-            adapter.submit(emptyList())
-            loadNext()
-            return
-        }
-        if (loading) return
-        loading = true
-        progress.visibility = View.VISIBLE
-        lifecycleScope.launch {
-            loaded.clear()
-            var page: Int? = 1
-            var scanned = 0
-            var collected = 0
-            while (page != null && collected < 60 && scanned < 25) {
-                val catalogPage = withContext(Dispatchers.IO) {
-                    runCatching { CatalogApi.list(kind, page) }.getOrNull()
-                } ?: break
-                scanned += 1
-                val matches = catalogPage.items.filter { it.genreSlugs.contains(slug) && kindMatches(it.kind, kind) }
-                loaded += matches
-                collected += matches.size
-                page = catalogPage.nextPage
-            }
-            nextPage = page
-            loading = false
-            progress.visibility = View.GONE
-            adapter.submit(loaded)
+            })
         }
     }
 
-    private fun loadNext() {
-        if (kind == "dorama") {
-            // P1 no tiene catálogo de doramas: se avisa y no se mezclan series.
-            progress.visibility = View.GONE
-            adapter.submit(emptyList())
-            nextPage = null
-            if (chipsContainer.childCount == 0) {
-                chipsContainer.addView(TextView(this).apply {
-                    text = "Sin doramas en el catálogo por ahora."
-                    setTextColor(androidx.core.content.ContextCompat.getColor(this@CatalogActivity, R.color.text_muted))
-                    textSize = 12f
-                })
-            }
-            return
-        }
-        if (loading) return
-        val page = nextPage ?: return
-        loading = true
-        progress.visibility = View.VISIBLE
-        lifecycleScope.launch {
-            val catalogPage = withContext(Dispatchers.IO) {
-                runCatching { CatalogApi.list(kind, page) }.getOrNull()
-            }
-            loading = false
-            progress.visibility = View.GONE
-            if (catalogPage == null) return@launch
-            loaded += catalogPage.items.filter { kindMatches(it.kind, kind) }
-            adapter.submit(loaded)
-            nextPage = catalogPage.nextPage
-        }
-    }
-
-    private fun applyFilter() {
-        val genre = selectedGenre
-        adapter.submit(if (genre == null) loaded else loaded.filter { it.genreSlugs.contains(genre) })
-    }
+    /** En la pestaña Series se incluyen también los animes. */
+    private fun matchesTab(kind: String, wanted: String): Boolean = kind == wanted
 
     private fun openDetail(result: SearchResult) {
-        startActivity(
-            Intent(this, DetailActivity::class.java)
-                .putExtra(DetailActivity.EXTRA_PAGE_URL, result.pageUrl)
-                .putExtra(DetailActivity.EXTRA_TITLE, result.title)
-                .putExtra(DetailActivity.EXTRA_POSTER, result.posterUrl.orEmpty())
-        )
+        val sourceId = result.sourceId
+        val source = SourceRegistry.byId(sourceId)
+        if (source != null && source.kind == SourceKind.HTML) {
+            // Animes (LAT/TIO): misma ficha que P1, con temporadas y episodios.
+            if (source.id == "lat" || source.id == "tio") {
+                val detail = Intent(this, DetailActivity::class.java)
+                    .putExtra(DetailActivity.EXTRA_PAGE_URL, result.pageUrl)
+                    .putExtra(DetailActivity.EXTRA_TITLE, result.title)
+                    .putExtra(DetailActivity.EXTRA_POSTER, result.posterUrl.orEmpty())
+                    .putExtra(DetailActivity.EXTRA_SOURCE_ID, source.id)
+                startActivity(detail)
+                return
+            }
+            // Otras páginas HTML: directo al reproductor nativo.
+            val intent = Intent(this, PlayerActivity::class.java)
+                .putExtra(PlayerActivity.EXTRA_PAGE_URL, result.pageUrl)
+                .putExtra(PlayerActivity.EXTRA_TITLE, result.title)
+                .putExtra(PlayerActivity.EXTRA_POSTER, result.posterUrl.orEmpty())
+                .putExtra(PlayerActivity.EXTRA_SOURCE_ID, source.id)
+            startActivity(intent)
+            return
+        }
+
+        if (sourceId != null && sourceId != SourceRegistry.PELISPLUS.id) {
+            // Cualquier otra fuente sin soporte: se abre en el navegador.
+            val browser = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(result.pageUrl))
+            runCatching { startActivity(browser) }
+            return
+        }
+
+        val intent = Intent(this, DetailActivity::class.java)
+            .putExtra(DetailActivity.EXTRA_PAGE_URL, result.pageUrl)
+            .putExtra(DetailActivity.EXTRA_TITLE, result.title)
+            .putExtra(DetailActivity.EXTRA_POSTER, result.posterUrl.orEmpty())
+        startActivity(intent)
     }
 
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+    private fun openHistoryEntry(entry: HistoryEntry) {
+        val intent = Intent(this, PlayerActivity::class.java)
+            .putExtra(PlayerActivity.EXTRA_PAGE_URL, entry.pageUrl)
+            .putExtra(PlayerActivity.EXTRA_HISTORY_KEY, entry.key)
+            .putExtra(PlayerActivity.EXTRA_TITLE, entry.title)
+            .putExtra(PlayerActivity.EXTRA_SUBTITLE, entry.subtitle.orEmpty())
+            .putExtra(PlayerActivity.EXTRA_POSTER, entry.posterUrl.orEmpty())
+            .putExtra(PlayerActivity.EXTRA_PLAYER_URL, entry.playerUrl.orEmpty())
+        startActivity(intent)
+    }
+
+    // ---------------------------------------------------------------- Utilidades
+
+    private fun showEmpty(message: String) {
+        txtEmpty.text = message
+        txtEmpty.isVisible = true
+    }
+
+    private fun color(resId: Int): Int = ContextCompat.getColor(this, resId)
+
+    private fun hideKeyboard() {
+        runCatching {
+            val imm = getSystemService(InputMethodManager::class.java)
+            imm?.hideSoftInputFromWindow(inputQuery.windowToken, 0)
+        }
+    }
+
+    override fun onDestroy() {
+        searchJob?.cancel()
+        loadJob?.cancel()
+        if (::domEngine.isInitialized) domEngine.release()
+        if (::searchWebView.isInitialized) {
+            runCatching {
+                searchWebView.loadUrl("about:blank")
+                searchWebView.stopLoading()
+                searchWebView.destroy()
+            }
+        }
+        super.onDestroy()
+    }
 
     companion object {
-        const val EXTRA_KIND = "com.appsmarttechnology.vmoxplay.CATALOG_KIND"
-        const val EXTRA_TITLE = "com.appsmarttechnology.vmoxplay.CATALOG_TITLE"
+        /** Si el catálogo local da menos resultados que esto, se busca también en vivo. */
+        const val MIN_LOCAL_RESULTS = 8
+        const val EXTRA_TAB = "com.appsmarttechnology.vmoxplay.TAB"
+        const val EXTRA_QUERY = "com.appsmarttechnology.vmoxplay.QUERY"
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        applyTabExtra(intent)
+    }
+
+    private fun applyTabExtra(intent: Intent?) {
+        when (intent?.getStringExtra(EXTRA_TAB)) {
+            "downloads" -> selectTab(Tab.DOWNLOADS)
+            "mylist" -> selectTab(Tab.MY_LIST)
+        }
     }
 }
