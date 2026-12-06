@@ -88,18 +88,6 @@ object SourceRegistry {
     /** Páginas comprobadas por HTML (rápidas: sin WebView). */
     val HTML_SOURCES = listOf(
         Source(
-            "v1", "v1", "PelisPlus.to", "pelisplusto.fun", SourceKind.HTML,
-            searchPath = "/?s=",
-            detailPaths = listOf("/pelicula/", "/serie/"),
-            verified = true
-        ),
-        Source(
-            "v2", "v2", "Cuevana3", "icuevana3.org", SourceKind.HTML,
-            searchPath = "/?s=",
-            detailPaths = listOf("/peliculas/", "/series/"),
-            verified = false
-        ),
-        Source(
             "v3", "v3", "Cuevana3V", "cuevana3v.pro", SourceKind.HTML,
             searchPath = "/explorar?s=",
             detailPaths = listOf("/pelicula/", "/serie/"),
