@@ -86,15 +86,26 @@ class CatalogActivity : AppCompatActivity() {
                 runCatching { CatalogApi.search(query) }.getOrDefault(emptyList())
             }
             progress.visibility = View.GONE
-            val expected = when (kind) {
-                "movie" -> "Película"
-                "anime" -> "Anime"
-                else -> "Serie"
-            }
             nextPage = null
             loaded.clear()
-            loaded += results.filter { it.kind == expected }
+            val expected = normalizeKind(kind)
+            val matches = results.filter { normalizeKind(it.kind) == expected }
+            android.util.Log.d("VMOXCat", "buscar «$query» en $kind: ${results.size} resultados, ${matches.size} coinciden")
+            loaded += matches
+            selectedGenre = null
+            refreshChips()
             adapter.submit(loaded)
+        }
+    }
+
+    /** Normaliza el tipo: la API usa "movie"/"serie"/"anime" y la ficha "Película"/"Serie"/"Anime". */
+    private fun normalizeKind(raw: String?): String {
+        val value = raw.orEmpty().lowercase()
+        return when {
+            value.startsWith("movie") || value.startsWith("pel") -> "movie"
+            value.startsWith("anime") || value.startsWith("anim") -> "anime"
+            value.startsWith("dorama") -> "dorama"
+            else -> "serie"
         }
     }
 
