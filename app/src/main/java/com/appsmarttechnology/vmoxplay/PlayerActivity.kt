@@ -1321,6 +1321,10 @@ class PlayerActivity : AppCompatActivity() {
                 if (isVideoUrl(url)) {
                     Log.d(TAG, "Vídeo detectado (${request.method}): $url")
                 }
+                // pelisplusto incrusta un mp4 de relleno (4 s): se ignora.
+                if (url.contains("bandriseman") || url.contains("netfl1xx")) {
+                    return super.shouldInterceptRequest(view, request)
+                }
                 if (!request.isForMainFrame && isVideoUrl(url)) {
                     // El preflight CORS (OPTIONS) debe llegar al servidor: si lo cortamos,
                     // el reproductor de la página falla y el token no se valida.
@@ -1474,6 +1478,16 @@ class PlayerActivity : AppCompatActivity() {
 
     /** Resuelve y reproduce un enlace de una fuente HTML (pelisplusto, icuevana3, cuevana3v). */
     private fun loadHtmlSource(source: Source) {
+        // pelisplusto incrusta un MP4 de relleno (4 s); el stream real sale de su /play/.
+        if (source.domain.contains("pelisplusto")) {
+            val playUrl = pageUrl.trimEnd('/') + "/play/"
+            Log.d(TAG, "v1: cargando reproductor $playUrl")
+            lastLoadedUrl = playUrl
+            loadPage(playUrl, referer = "https://${source.domain}/")
+            scheduleProbes()
+            pressPlayRepeatedly(attempts = 12)
+            return
+        }
         lifecycleScope.launch {
             txtLoadingDetail.text = getString(R.string.loading_checking_source)
             val candidates = withContext(Dispatchers.IO) {
@@ -1604,6 +1618,20 @@ class PlayerActivity : AppCompatActivity() {
             .replace("__EPISODE__", index.toString())
         runCatching { webView.evaluateJavascript(js, null) }
         handler.postDelayed({ clickPlutoPlay(attempt = 0) }, 1_500)
+    }
+
+    /** Pulsa los servidores/idiomas del reproductor de pelisplusto. */
+    private fun clickV1Servers(attempt: Int) {
+        if (videoFound || isFinishing || isDestroyed || attempt > 8) return
+        handler.postDelayed({
+            if (videoFound || isFinishing) return@postDelayed
+            runCatching {
+                webView.evaluateJavascript(V1_SERVERS_JS) { r ->
+                    Log.d(TAG, "v1-srv -> $r")
+                }
+            }
+            clickV1Servers(attempt + 1)
+        }, 2_500)
     }
 
     /** Animes (LAT/TIO): lee los episodios de la ficha y encadena el player nativo. */
@@ -1813,6 +1841,11 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun onVideoDetected(url: String) {
         if (videoFound || isFinishing) return
+        // Ignora el mp4 de relleno (4 s) de pelisplusto.
+        if (url.contains("bandriseman") || url.contains("netfl1xx")) {
+            Log.d(TAG, "v1: relleno ignorado")
+            return
+        }
         if (!isVideoUrl(url)) return
         videoFound = true
         playbackAttempt = 0
@@ -2146,6 +2179,21 @@ class PlayerActivity : AppCompatActivity() {
         """
 
         /** Lee los episodios de una ficha de anime (LAT/TIO). */
+        /** Pulsa "Latino/Español/Opción/Servidor" en el reproductor de pelisplusto. */
+        private const val V1_SERVERS_JS = """
+            (function(){
+              try{
+                var txt=function(e){return ((e.textContent||'')+'').replace(/\s+/g,' ').trim().toLowerCase();};
+                var all=document.querySelectorAll('li,button,div[role="button"]');
+                for(var i=0;i<all.length;i++){
+                  var t=txt(all[i]);
+                  if(/^(latino|español|castellano|opci[oó]n|servidor)/.test(t)){all[i].click();return 'click:'+t.slice(0,25);}
+                }
+                return 'none';
+              }catch(e){return 'err';}
+            })()
+        """
+
         private const val ANIME_EPISODES_JS = """
             (function(){
               try{
