@@ -1,0 +1,79 @@
+package com.appsmarttechnology.vmoxplay
+
+import android.content.Intent
+import android.os.Bundle
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import com.appsmarttechnology.vmoxplay.data.CatalogApi
+import com.appsmarttechnology.vmoxplay.data.SearchResult
+import com.appsmarttechnology.vmoxplay.ui.MovieAdapter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** Pantalla de inicio: secciones con dos filas de carrusel y botón "Ver más". */
+class HomeActivity : AppCompatActivity() {
+
+    private data class Section(val kind: String, val title: String)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_home)
+
+        findViewById<TextView>(R.id.btnProfile).setOnClickListener {
+            startActivity(Intent(this, ProfileActivity::class.java))
+        }
+
+        val container = findViewById<LinearLayout>(R.id.sectionsContainer)
+        val sections = listOf(
+            Section("movie", "Películas"),
+            Section("serie", "Series"),
+            Section("dorama", "Doramas"),
+            Section("anime", "Animes")
+        )
+
+        sections.forEach { section ->
+            val row = layoutInflater.inflate(R.layout.item_home_section, container, false)
+            row.findViewById<TextView>(R.id.txtSectionTitle).text = section.title
+            row.findViewById<TextView>(R.id.btnSeeMore).setOnClickListener {
+                startActivity(
+                    Intent(this, CatalogActivity::class.java)
+                        .putExtra(CatalogActivity.EXTRA_KIND, section.kind)
+                        .putExtra(CatalogActivity.EXTRA_TITLE, section.title)
+                )
+            }
+            container.addView(row)
+
+            val row1 = row.findViewById<RecyclerView>(R.id.recyclerRow1)
+            val row2 = row.findViewById<RecyclerView>(R.id.recyclerRow2)
+            val adapter1 = MovieAdapter(::openDetail)
+            val adapter2 = MovieAdapter(::openDetail)
+            row1.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
+            row2.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
+            row1.adapter = adapter1
+            row2.adapter = adapter2
+
+            lifecycleScope.launch {
+                val page = withContext(Dispatchers.IO) {
+                    runCatching { CatalogApi.list(section.kind, 1) }.getOrNull()
+                }
+                val items = page?.items ?: return@launch
+                adapter1.submit(items.take(10))
+                adapter2.submit(items.drop(10).take(10))
+            }
+        }
+    }
+
+    private fun openDetail(result: SearchResult) {
+        startActivity(
+            Intent(this, DetailActivity::class.java)
+                .putExtra(DetailActivity.EXTRA_PAGE_URL, result.pageUrl)
+                .putExtra(DetailActivity.EXTRA_TITLE, result.title)
+                .putExtra(DetailActivity.EXTRA_POSTER, result.posterUrl.orEmpty())
+        )
+    }
+}

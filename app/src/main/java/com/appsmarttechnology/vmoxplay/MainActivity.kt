@@ -175,6 +175,7 @@ class MainActivity : AppCompatActivity() {
         tabMyList.setOnClickListener { selectTab(Tab.MY_LIST) }
 
         selectTab(Tab.MOVIES)
+        applyTabExtra(intent)
 
         // Indexado del catálogo en segundo plano (reanudable entre arranques).
         lifecycleScope.launch {
@@ -707,8 +708,21 @@ class MainActivity : AppCompatActivity() {
         super.onDestroy()
     }
 
-    private companion object {
+    companion object {
         /** Si el catálogo local da menos resultados que esto, se busca también en vivo. */
         const val MIN_LOCAL_RESULTS = 8
+        const val EXTRA_TAB = "com.appsmarttechnology.vmoxplay.TAB"
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        applyTabExtra(intent)
+    }
+
+    private fun applyTabExtra(intent: Intent?) {
+        when (intent?.getStringExtra(EXTRA_TAB)) {
+            "downloads" -> selectTab(Tab.DOWNLOADS)
+            "mylist" -> selectTab(Tab.MY_LIST)
+        }
     }
 }
