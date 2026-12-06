@@ -1636,6 +1636,23 @@ class PlayerActivity : AppCompatActivity() {
         }, 5_000)
     }
 
+    /** Limpia etiquetas tipo "Play S1 E274PesadillaPesadilla,Naruto…". */
+    private fun cleanEpisodeLabel(raw: String): String {
+        var label = raw.replace(Regex("\\s+"), " ").trim()
+        label = label.replace(Regex("^Play\\s+S\\d+\\s*E\\d+\\s*", RegexOption.IGNORE_CASE), "")
+        label = label.replace(Regex("^T\\d+\\s*E\\d+\\s*"), "")
+        val head = label.substringBefore(',').trim()
+        if (head.length >= 6 && head.length % 2 == 0) {
+            val half = head.substring(0, head.length / 2)
+            if (half == head.substring(head.length / 2)) {
+                label = label.removePrefix(half).trimStart(',', ' ')
+            }
+        }
+        if (label.contains("See More", true) || label.contains("Selected", true)) return ""
+        if (label.startsWith("Temporada", true)) return ""
+        return label
+    }
+
     private fun parseAnimeEpisodes(raw: String?): List<Pair<String, String>> {
         if (raw.isNullOrBlank()) return emptyList()
         val text = runCatching {

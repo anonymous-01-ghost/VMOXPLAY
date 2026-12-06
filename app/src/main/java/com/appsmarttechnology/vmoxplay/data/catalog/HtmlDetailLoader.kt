@@ -50,7 +50,7 @@ object HtmlDetailLoader {
 
         val poster = firstNonBlank(
             document.selectFirst("meta[property=og:image]")?.attr("content"),
-            document.selectFirst("img[src*=poster], img[src*=cover], .anime__poster img, .poster img")
+            document.selectFirst("img[src*=poster], img[src*=cover], img[src*=uploads], .anime__poster img, .poster img, article img")
                 ?.absUrl("src")
         )
 
@@ -108,10 +108,23 @@ object HtmlDetailLoader {
     }
 
     private fun cleanTitle(raw: String): String =
-        raw.substringBefore(" — ").substringBefore(" - ").replace(Regex("\\s+"), " ").trim()
+        raw.substringBefore(" — ").substringBefore(" - ")
+            .replace(Regex("^Ver\\s+", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("\\s+Online\\s+HD\\s*$", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("\\s+"), " ")
+            .trim()
 
-    private fun cleanEpisodeTitle(raw: String): String =
-        raw.replace(Regex("\\s+"), " ").trim()
+    private fun cleanEpisodeTitle(raw: String): String {
+        var label = raw.replace(Regex("\\s+"), " ").trim()
+        val head = label.substringBefore(',').trim()
+        if (head.length >= 6 && head.length % 2 == 0) {
+            val half = head.substring(0, head.length / 2)
+            if (half == head.substring(head.length / 2)) {
+                label = label.removePrefix(half).trimStart(',', ' ')
+            }
+        }
+        return label
+    }
 
     private fun firstNonBlank(vararg values: String?): String? =
         values.firstOrNull { !it.isNullOrBlank() }?.trim()
