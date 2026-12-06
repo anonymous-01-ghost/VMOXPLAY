@@ -1699,7 +1699,13 @@ class PlayerActivity : AppCompatActivity() {
             (function(){
               try{
                 var v=document.querySelector('video');
-                if(v){v.muted=false;var p=v.play();if(p&&p.catch)p.catch(function(){});return 'video';}
+                if(v){
+                  try{v.muted=true;}catch(e){}
+                  var p=v.play();
+                  if(p&&p.catch)p.catch(function(){});
+                  setTimeout(function(){try{v.muted=false;}catch(e){}},1500);
+                  return 'video';
+                }
                 var sels=['button[aria-label*="eproducir" i]','button[aria-label*="Play" i]','[data-testid*="play" i]','[class*="play-button" i]','[class*="playButton" i]','button[class*="play" i]'];
                 for(var i=0;i<sels.length;i++){var el=document.querySelector(sels[i]);if(el){el.click();return 'click';}}
                 var all=document.querySelectorAll('button');

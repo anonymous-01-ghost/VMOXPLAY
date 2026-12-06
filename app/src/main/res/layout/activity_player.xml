@@ -306,8 +306,8 @@
 
     <WebView
         android:id="@+id/hiddenWebView"
-        android:layout_width="1dp"
-        android:layout_height="1dp"
+        android:layout_width="320dp"
+        android:layout_height="180dp"
         android:alpha="0.01" />
 
     <LinearLayout
