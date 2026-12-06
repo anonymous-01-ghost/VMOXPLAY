@@ -3,6 +3,7 @@ package com.appsmarttechnology.vmoxplay
 import android.content.Intent
 import android.os.Bundle
 import android.view.View
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -18,7 +19,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Galería de una sección (Películas, Series, Doramas o Animes) con chips de género. */
+/** Galería de una sección (Películas, Series, Doramas o Animes) con buscador y chips de género. */
 class CatalogActivity : AppCompatActivity() {
 
     private var kind: String = "movie"
@@ -26,6 +27,7 @@ class CatalogActivity : AppCompatActivity() {
     private var loading = false
     private var selectedGenre: String? = null
     private val loaded = ArrayList<SearchResult>()
+    private val chipsData = ArrayList<Pair<String, String>>()
     private lateinit var adapter: MovieAdapter
     private lateinit var progress: ProgressBar
     private lateinit var chipsContainer: LinearLayout
@@ -57,8 +59,43 @@ class CatalogActivity : AppCompatActivity() {
 
         BottomBar.bind(this, kind)
 
+        val catalogSearch = findViewById<EditText>(R.id.catalogSearch)
+        findViewById<TextView>(R.id.btnCatalogSearch).setOnClickListener {
+            runSearch(catalogSearch.text.toString().trim())
+        }
+        catalogSearch.setOnEditorActionListener { _, _, _ ->
+            runSearch(catalogSearch.text.toString().trim())
+            true
+        }
+
         loadGenres()
         loadNext()
+    }
+
+    /** Busca dentro de esta sección y filtra por su tipo. */
+    private fun runSearch(query: String) {
+        if (query.isBlank()) {
+            loaded.clear()
+            nextPage = 1
+            loadNext()
+            return
+        }
+        lifecycleScope.launch {
+            progress.visibility = View.VISIBLE
+            val results = withContext(Dispatchers.IO) {
+                runCatching { CatalogApi.search(query) }.getOrDefault(emptyList())
+            }
+            progress.visibility = View.GONE
+            val expected = when (kind) {
+                "movie" -> "Película"
+                "anime" -> "Anime"
+                else -> "Serie"
+            }
+            nextPage = null
+            loaded.clear()
+            loaded += results.filter { it.kind == expected }
+            adapter.submit(loaded)
+        }
     }
 
     private fun loadGenres() {
@@ -101,13 +138,9 @@ class CatalogActivity : AppCompatActivity() {
 
     private fun refreshChips() {
         chipsContainer.removeAllViews()
-        // Se vuelven a pedir al refrescar: guardamos la lista en el tag del contenedor.
-        val genres = chipsData
         addChip("Todos", null)
-        genres.forEach { (slug, name) -> addChip(name, slug) }
+        chipsData.forEach { (slug, name) -> addChip(name, slug) }
     }
-
-    private val chipsData = ArrayList<Pair<String, String>>()
 
     private fun selectGenre(slug: String?) {
         selectedGenre = slug
@@ -157,18 +190,14 @@ class CatalogActivity : AppCompatActivity() {
             progress.visibility = View.GONE
             if (catalogPage == null) return@launch
             loaded += catalogPage.items
-            if (chipsData.isEmpty()) {
-                catalogPage.items.firstOrNull()?.let { }
-            }
-            applyFilter()
+            adapter.submit(loaded)
             nextPage = catalogPage.nextPage
         }
     }
 
     private fun applyFilter() {
         val genre = selectedGenre
-        val items = if (genre == null) loaded else loaded.filter { it.genreSlugs.contains(genre) }
-        adapter.submit(items)
+        adapter.submit(if (genre == null) loaded else loaded.filter { it.genreSlugs.contains(genre) })
     }
 
     private fun openDetail(result: SearchResult) {
