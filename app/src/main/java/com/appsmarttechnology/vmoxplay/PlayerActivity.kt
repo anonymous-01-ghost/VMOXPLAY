@@ -21,6 +21,9 @@ import android.view.View
 import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.ConsoleMessage
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -138,6 +141,9 @@ class PlayerActivity : AppCompatActivity() {
     private var pageUrl: String = ""
     private var providedPlayerUrl: String? = null
     private var sourceId: String? = null
+    /** Pluto y similares: se muestra la página y se usa su propio reproductor. */
+    @Volatile
+    private var webPlayerMode = false
     private var historyKey: String = ""
     private var pageTitle: String = ""
     private var subtitle: String = ""
@@ -1216,12 +1222,69 @@ class PlayerActivity : AppCompatActivity() {
             (applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
         if (debuggable) WebView.setWebContentsDebuggingEnabled(true)
 
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(consoleMessage: ConsoleMessage): Boolean {
+                Log.d(TAG, "CONSOLE: ${consoleMessage.message()}")
+                return true
+            }
+
+            /** Pluto abre su player en una ventana nueva: se carga en el mismo WebView. */
+            override fun onCreateWindow(
+                view: WebView?,
+                isDialog: Boolean,
+                isUserGesture: Boolean,
+                resultMsg: android.os.Message?
+            ): Boolean {
+                if (!webPlayerMode) return false
+                val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+                val popup = WebView(this@PlayerActivity)
+                popup.settings.javaScriptEnabled = true
+                popup.settings.domStorageEnabled = true
+                popup.settings.mediaPlaybackRequiresUserGesture = false
+                popup.webViewClient = object : WebViewClient() {
+                    override fun shouldOverrideUrlLoading(
+                        popupView: WebView?,
+                        request: WebResourceRequest?
+                    ): Boolean {
+                        val target = request?.url?.toString() ?: return true
+                        Log.d(TAG, "POPUP -> $target")
+                        loadPage(target, referer = pageUrl)
+                        return true
+                    }
+                }
+                transport.webView = popup
+                resultMsg?.sendToTarget()
+                return true
+            }
+        }
+
         webView.webViewClient = object : WebViewClient() {
 
             override fun shouldInterceptRequest(
                 view: WebView,
                 request: WebResourceRequest
             ): WebResourceResponse? {
+                // Modo web (Pluto): su reproductor necesita recibir los medios sin
+                // interceptar; si los cortamos, la página nunca reproduce.
+                if (webPlayerMode) {
+                    val mediaHost = request.url.host?.lowercase().orEmpty()
+                    val adHost = mediaHost.contains("doubleclick") ||
+                        mediaHost.contains("googlesyndication") ||
+                        mediaHost.contains("google-analytics") ||
+                        mediaHost.contains("googletagmanager") ||
+                        mediaHost.contains("scorecardresearch") ||
+                        mediaHost.contains("tealium") ||
+                        mediaHost.contains("adsystem")
+                    if (adHost) {
+                        return WebResourceResponse(
+                            "text/plain",
+                            "utf-8",
+                            ByteArrayInputStream(ByteArray(0))
+                        )
+                    }
+                    return super.shouldInterceptRequest(view, request)
+                }
+
                 val url = request.url.toString()
 
                 // El player rechaza peticiones sin Referer de la web y WebView no deja
@@ -1407,16 +1470,32 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     /**
-     * Pluto TV: su player solo se puede ver cargando la página. Se pulsa "play" con
-     * JavaScript y el sniffer captura el HLS que reproduce el propio reproductor.
+     * Pluto TV: su vídeo usa tokens de sesión que genera su JavaScript, así que se
+     * muestra su propia página y se deja que reproduzca ahí, pulsando "play" por JS.
      */
     private fun loadWebPlayerSource(source: Source) {
-        Log.d(TAG, "Fuente ${source.label}: cargando página $pageUrl")
-        txtLoadingDetail.text = getString(R.string.loading_embedded_player)
+        Log.d(TAG, "Fuente ${source.label}: modo web $pageUrl")
+        webPlayerMode = true
+        revealWebPlayer()
         lastLoadedUrl = pageUrl
         loadPage(pageUrl, referer = "https://${source.domain}/")
-        scheduleProbes()
-        pressPlayRepeatedly(attempts = 12)
+        pressPlayRepeatedly(attempts = 24)
+    }
+
+    /** Muestra el WebView a pantalla completa (el player de la página se ve ahí). */
+    private fun revealWebPlayer() {
+        runCatching {
+            webView.alpha = 1f
+            val params = webView.layoutParams ?: return@runCatching
+            params.width = android.view.ViewGroup.LayoutParams.MATCH_PARENT
+            params.height = android.view.ViewGroup.LayoutParams.MATCH_PARENT
+            webView.layoutParams = params
+            webView.bringToFront()
+        }
+        playerView.visibility = View.GONE
+        playerTools.visibility = View.GONE
+        loadingPanel.visibility = View.GONE
+        errorPanel.visibility = View.GONE
     }
 
     private fun pressPlayRepeatedly(attempts: Int) {
@@ -1700,6 +1779,19 @@ class PlayerActivity : AppCompatActivity() {
         private const val CLICK_PLAY_JS = """
             (function(){
               try{
+                var txt=function(el){return ((el.textContent||el.innerText||'')+'').replace(/\s+/g,' ').trim().toLowerCase();};
+                var nav=document.querySelectorAll('button,a,div[role="button"]');
+                for(var n=0;n<nav.length;n++){
+                  var nt=txt(nav[n]);
+                  if(nt.indexOf('seguir en sitio')>=0||nt.indexOf('seguir en el sitio')>=0||nt.indexOf('continuar en la web')>=0||nt.indexOf('stay on')>=0||nt.indexOf('continue on web')>=0){nav[n].click();return 'dismiss';}
+                }
+                if(!window.__vmoxEp){
+                  var all=document.querySelectorAll('button,a,[role="button"]');
+                  for(var e=0;e<all.length;e++){
+                    var et=txt(all[e]);
+                    if(et.indexOf('play s')>=0||et.indexOf('reproducir s')>=0||et.indexOf('ver ahora')>=0||et.indexOf('watch now')>=0||et.indexOf('ver episodio')>=0){window.__vmoxEp=1;all[e].click();return 'episode';}
+                  }
+                }
                 var v=document.querySelector('video');
                 if(v){
                   try{v.muted=true;}catch(e){}
@@ -1708,14 +1800,11 @@ class PlayerActivity : AppCompatActivity() {
                   setTimeout(function(){try{v.muted=false;}catch(e){}},1500);
                   return 'video';
                 }
-                var sels=['button[aria-label*="eproducir" i]','button[aria-label*="Play" i]','[data-testid*="play" i]','[class*="play-button" i]','[class*="playButton" i]','button[class*="play" i]'];
+                var sels=['button[aria-label*="eproducir" i]','button[aria-label*="Play" i]','[data-testid*="play" i]','[data-testid*="watch" i]','[class*="play-button" i]','[class*="playButton" i]'];
                 for(var i=0;i<sels.length;i++){var el=document.querySelector(sels[i]);if(el){el.click();return 'click';}}
-                var all=document.querySelectorAll('button');
-                for(var j=0;j<all.length;j++){var t=(all[j].innerText||'').toLowerCase();if(t.indexOf('reproducir')>=0||t.indexOf('play')>=0){all[j].click();return 'text';}}
                 return 'none';
               }catch(e){return 'err';}
-            })()
-        """
+            })()"""
         const val EXTRA_PAGE_URL = "com.appsmarttechnology.vmoxplay.PAGE_URL"
         const val EXTRA_PLAYER_URL = "com.appsmarttechnology.vmoxplay.PLAYER_URL"
         const val EXTRA_SOURCE_ID = "com.appsmarttechnology.vmoxplay.SOURCE_ID"
