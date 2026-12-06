@@ -147,6 +147,10 @@ class PlayerActivity : AppCompatActivity() {
     /** Solo en películas: en series se navega la ficha y se elige episodio. */
     @Volatile
     private var capturePlutoMedia = false
+    private var animeSource: Source? = null
+    private var animeEpisodes: List<Pair<String, String>> = emptyList()
+    private var animeIndex = 0
+    private var animeAttempts = 0
     private var plutoSeasonIndex = 0
     private var plutoDialogShown = false
     private var plutoAllowSeasons = true
@@ -1641,19 +1645,52 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun showAnimeEpisodeDialog(source: Source, episodes: List<Pair<String, String>>) {
         if (isFinishing || isDestroyed) return
+        animeSource = source
+        animeEpisodes = episodes
+        animeIndex = 0
+        animeAttempts = 0
         txtLoadingDetail.text = "Elige episodio"
         android.app.AlertDialog.Builder(this)
             .setTitle("${source.label} · elige episodio")
             .setItems(episodes.map { it.first }.toTypedArray()) { _, which ->
-                val url = episodes[which].second
-                Log.d(TAG, "Episodio elegido: $url")
-                lastLoadedUrl = url
-                loadPage(url, referer = "https://${source.domain}/")
-                scheduleProbes()
-                pressPlayRepeatedly(attempts = 10)
+                playAnimeEpisode(source, which)
             }
             .setNegativeButton("Cancelar", null)
             .show()
+    }
+
+    /** Reproduce el episodio indicado y, si está caído, prueba el siguiente. */
+    private fun playAnimeEpisode(source: Source, index: Int) {
+        if (isFinishing || isDestroyed || index >= animeEpisodes.size) return
+        animeIndex = index
+        animeSource = source
+        animeAttempts += 1
+        if (animeAttempts > 6) {
+            fail("No se pudo abrir ningún episodio de ${source.label}.")
+            return
+        }
+        val url = animeEpisodes[index].second
+        Log.d(TAG, "Episodio elegido ($index): $url")
+        lastLoadedUrl = url
+        loadPage(url, referer = "https://${source.domain}/")
+        scheduleProbes()
+        pressPlayRepeatedly(attempts = 8)
+        handler.postDelayed({
+            if (!videoFound && !isFinishing) tryNextAnimeEpisode()
+        }, 9_000)
+    }
+
+    /** Salta al siguiente episodio (capítulo reportado o sin vídeo). */
+    private fun tryNextAnimeEpisode() {
+        val source = animeSource ?: return
+        if (isFinishing || isDestroyed) return
+        val next = animeIndex + 1
+        if (next >= animeEpisodes.size || animeAttempts >= 6) {
+            fail("No se pudo abrir ningún episodio de ${source.label}.")
+            return
+        }
+        Log.d(TAG, "Siguiente episodio: $next")
+        playAnimeEpisode(source, next)
     }
 
     /** Vuelve a ocultar la ficha de Pluto cuando el vídeo ya va en ExoPlayer. */
