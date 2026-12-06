@@ -14,9 +14,10 @@
         android:layout_height="wrap_content"
         android:layout_weight="1"
         android:gravity="center"
-        android:text="Inicio"
+        android:text="⌂&#10;Inicio"
         android:textColor="@color/text_muted"
         android:textSize="11sp"
+        android:lineSpacingExtra="3dp"
         android:textStyle="bold" />
 
     <TextView
@@ -25,9 +26,10 @@
         android:layout_height="wrap_content"
         android:layout_weight="1"
         android:gravity="center"
-        android:text="Películas"
+        android:text="🎬&#10;Películas"
         android:textColor="@color/text_muted"
         android:textSize="11sp"
+        android:lineSpacingExtra="3dp"
         android:textStyle="bold" />
 
     <TextView
@@ -36,9 +38,10 @@
         android:layout_height="wrap_content"
         android:layout_weight="1"
         android:gravity="center"
-        android:text="Series"
+        android:text="📺&#10;Series"
         android:textColor="@color/text_muted"
         android:textSize="11sp"
+        android:lineSpacingExtra="3dp"
         android:textStyle="bold" />
 
     <TextView
@@ -47,9 +50,10 @@
         android:layout_height="wrap_content"
         android:layout_weight="1"
         android:gravity="center"
-        android:text="Doramas"
+        android:text="🎭&#10;Doramas"
         android:textColor="@color/text_muted"
         android:textSize="11sp"
+        android:lineSpacingExtra="3dp"
         android:textStyle="bold" />
 
     <TextView
@@ -58,8 +62,9 @@
         android:layout_height="wrap_content"
         android:layout_weight="1"
         android:gravity="center"
-        android:text="Animes"
+        android:text="🎌&#10;Animes"
         android:textColor="@color/text_muted"
         android:textSize="11sp"
+        android:lineSpacingExtra="3dp"
         android:textStyle="bold" />
 </LinearLayout>

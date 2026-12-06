@@ -91,11 +91,7 @@ class CatalogActivity : AppCompatActivity() {
                 )
             )
             setPadding(dp(12), dp(7), dp(12), dp(7))
-            setOnClickListener {
-                selectedGenre = slug
-                refreshChips()
-                applyFilter()
-            }
+            setOnClickListener { selectGenre(slug) }
         }
         chipsContainer.addView(chip, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -112,6 +108,41 @@ class CatalogActivity : AppCompatActivity() {
     }
 
     private val chipsData = ArrayList<Pair<String, String>>()
+
+    private fun selectGenre(slug: String?) {
+        selectedGenre = slug
+        refreshChips()
+        if (slug == null) {
+            loaded.clear()
+            nextPage = 1
+            adapter.submit(emptyList())
+            loadNext()
+            return
+        }
+        if (loading) return
+        loading = true
+        progress.visibility = View.VISIBLE
+        lifecycleScope.launch {
+            loaded.clear()
+            var page: Int? = 1
+            var scanned = 0
+            var collected = 0
+            while (page != null && collected < 60 && scanned < 25) {
+                val catalogPage = withContext(Dispatchers.IO) {
+                    runCatching { CatalogApi.list(kind, page) }.getOrNull()
+                } ?: break
+                scanned += 1
+                val matches = catalogPage.items.filter { it.genreSlugs.contains(slug) }
+                loaded += matches
+                collected += matches.size
+                page = catalogPage.nextPage
+            }
+            nextPage = page
+            loading = false
+            progress.visibility = View.GONE
+            adapter.submit(loaded)
+        }
+    }
 
     private fun loadNext() {
         if (loading) return
