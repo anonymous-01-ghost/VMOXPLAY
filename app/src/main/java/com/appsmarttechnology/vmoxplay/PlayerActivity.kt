@@ -1417,6 +1417,12 @@ class PlayerActivity : AppCompatActivity() {
             return
         }
 
+        // Animes (LAT/TIO): se elige episodio y se reproduce en el player nativo.
+        if (activeSource != null && (activeSource.id == "lat" || activeSource.id == "tio")) {
+            loadAnimeSource(activeSource)
+            return
+        }
+
         // Páginas nuevas (proveedor HTML): su reproductor se resuelve desde la ficha.
         val htmlSource = activeSource?.takeIf { it.kind == SourceKind.HTML }
         if (htmlSource != null) {
@@ -1592,6 +1598,62 @@ class PlayerActivity : AppCompatActivity() {
             .replace("__EPISODE__", index.toString())
         runCatching { webView.evaluateJavascript(js, null) }
         handler.postDelayed({ clickPlutoPlay(attempt = 0) }, 1_500)
+    }
+
+    /** Animes (LAT/TIO): lee los episodios de la ficha y encadena el player nativo. */
+    private fun loadAnimeSource(source: Source) {
+        Log.d(TAG, "Anime ${source.label}: ${pageUrl}")
+        txtLoadingDetail.text = getString(R.string.loading_checking_source)
+        loadPage(pageUrl, referer = "https://${source.domain}/")
+        handler.postDelayed({
+            if (isFinishing) return@postDelayed
+            runCatching {
+                webView.evaluateJavascript(ANIME_EPISODES_JS) { result ->
+                    val episodes = parseAnimeEpisodes(result)
+                    if (episodes.isEmpty()) {
+                        // Ficha sin episodios: se intenta reproducir la propia página.
+                        webView.evaluateJavascript(CLICK_PLAY_JS, null)
+                        scheduleProbes()
+                    } else {
+                        showAnimeEpisodeDialog(source, episodes)
+                    }
+                }
+            }
+        }, 5_000)
+    }
+
+    private fun parseAnimeEpisodes(raw: String?): List<Pair<String, String>> {
+        if (raw.isNullOrBlank()) return emptyList()
+        val text = runCatching {
+            if (raw.startsWith("\"")) org.json.JSONTokener(raw).nextValue() as? String else raw
+        }.getOrNull() ?: return emptyList()
+        val obj = runCatching { org.json.JSONObject(text) }.getOrNull() ?: return emptyList()
+        val array = obj.optJSONArray("episodes") ?: return emptyList()
+        val list = ArrayList<Pair<String, String>>()
+        for (i in 0 until array.length()) {
+            val item = array.optJSONObject(i) ?: continue
+            val url = item.optString("u")
+            val label = item.optString("t").ifBlank { "Episodio ${i + 1}" }
+            if (url.isNotBlank()) list += label to url
+        }
+        return list
+    }
+
+    private fun showAnimeEpisodeDialog(source: Source, episodes: List<Pair<String, String>>) {
+        if (isFinishing || isDestroyed) return
+        txtLoadingDetail.text = "Elige episodio"
+        android.app.AlertDialog.Builder(this)
+            .setTitle("${source.label} · elige episodio")
+            .setItems(episodes.map { it.first }.toTypedArray()) { _, which ->
+                val url = episodes[which].second
+                Log.d(TAG, "Episodio elegido: $url")
+                lastLoadedUrl = url
+                loadPage(url, referer = "https://${source.domain}/")
+                scheduleProbes()
+                pressPlayRepeatedly(attempts = 10)
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
     }
 
     /** Vuelve a ocultar la ficha de Pluto cuando el vídeo ya va en ExoPlayer. */
@@ -2016,6 +2078,23 @@ class PlayerActivity : AppCompatActivity() {
                 }, 2500);
                 return 'ok';
               }catch(e){return 'err';}
+            })()
+        """
+
+        /** Lee los episodios de una ficha de anime (LAT/TIO). */
+        private const val ANIME_EPISODES_JS = """
+            (function(){
+              try{
+                var out=[];var seen={};
+                var a=document.querySelectorAll('a[href*="/ver/"]');
+                for(var i=0;i<a.length;i++){
+                  var u=a[i].href; if(!u||seen[u])continue; seen[u]=1;
+                  var t=((a[i].textContent||'')+'').replace(/\s+/g,' ').trim();
+                  if(!t) t='Episodio '+(out.length+1);
+                  out.push({t:t.slice(0,60),u:u});
+                }
+                return JSON.stringify({episodes:out.slice(0,400)});
+              }catch(e){return JSON.stringify({episodes:[]});}
             })()
         """
 
