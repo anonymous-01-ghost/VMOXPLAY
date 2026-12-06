@@ -92,7 +92,7 @@ class PlayerActivity : AppCompatActivity() {
 
     private lateinit var player: ExoPlayer
     private lateinit var playerView: PlayerView
-    private lateinit var playerPage: View
+    private lateinit var playerPage: LinearLayout
     private lateinit var playerContainer: FrameLayout
     private lateinit var playerInfoScroll: View
     private lateinit var txtInfoTitle: TextView
@@ -1062,11 +1062,11 @@ class PlayerActivity : AppCompatActivity() {
             })
         }
         playerView.player = player
-        playerView.setControllerVisibilityListener { visibility ->
+        playerView.setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { visibility: Int ->
             if (isFullscreen) {
                 playerTopBar.visibility = if (visibility == View.VISIBLE) View.VISIBLE else View.GONE
             }
-        }
+        })
         player.setPlaybackSpeed(speed)
         player.setSeekBackIncrementMs(SKIP_INTERVAL_MS)
         player.setSeekForwardIncrementMs(SKIP_INTERVAL_MS)
