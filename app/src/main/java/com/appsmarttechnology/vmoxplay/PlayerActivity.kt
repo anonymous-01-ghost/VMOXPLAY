@@ -1264,8 +1264,8 @@ class PlayerActivity : AppCompatActivity() {
                 view: WebView,
                 request: WebResourceRequest
             ): WebResourceResponse? {
-                // Modo web (Pluto): su reproductor necesita recibir los medios sin
-                // interceptar; si los cortamos, la página nunca reproduce.
+                // Modo Pluto: se dejan pasar los medios (su player los necesita) pero se
+                // captura la URL firmada para reproducirla con ExoPlayer en vez de la web.
                 if (webPlayerMode) {
                     val mediaHost = request.url.host?.lowercase().orEmpty()
                     val adHost = mediaHost.contains("doubleclick") ||
@@ -1281,6 +1281,15 @@ class PlayerActivity : AppCompatActivity() {
                             "utf-8",
                             ByteArrayInputStream(ByteArray(0))
                         )
+                    }
+                    val mediaUrl = request.url.toString()
+                    if (!request.isForMainFrame && isVideoUrl(mediaUrl) &&
+                        !request.method.equals("OPTIONS", ignoreCase = true)
+                    ) {
+                        capturedVideoHeaders = HashMap(request.requestHeaders)
+                        capturedFromGet = request.method.equals("GET", ignoreCase = true)
+                        Log.d(TAG, "MEDIA Pluto (${request.method}): $mediaUrl")
+                        runOnUiThread { onVideoDetected(mediaUrl) }
                     }
                     return super.shouldInterceptRequest(view, request)
                 }
@@ -1470,16 +1479,30 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     /**
-     * Pluto TV: su vídeo usa tokens de sesión que genera su JavaScript, así que se
-     * muestra su propia página y se deja que reproduzca ahí, pulsando "play" por JS.
+     * Pluto TV: la página genera la URL firmada del vídeo desde su propio JavaScript.
+     * Se carga **oculta**, se pulsa "Reproducir ahora" y se captura el stream para
+     * reproducirlo con ExoPlayer (la web nunca se muestra).
      */
     private fun loadWebPlayerSource(source: Source) {
-        Log.d(TAG, "Fuente ${source.label}: modo web $pageUrl")
+        Log.d(TAG, "Fuente ${source.label}: resolviendo stream en WebView oculto")
         webPlayerMode = true
-        revealWebPlayer()
         lastLoadedUrl = pageUrl
         loadPage(pageUrl, referer = "https://${source.domain}/")
-        pressPlayRepeatedly(attempts = 24)
+        clickPlutoPlay(attempt = 0)
+    }
+
+    /** Pulsa el botón de reproducir de la página hasta que aparezca el stream. */
+    private fun clickPlutoPlay(attempt: Int) {
+        if (videoFound || isFinishing || isDestroyed || attempt > 10) return
+        handler.postDelayed({
+            if (videoFound || isFinishing) return@postDelayed
+            runCatching {
+                webView.evaluateJavascript(PLUTO_PLAY_JS) { result ->
+                    Log.d(TAG, "pluto-play -> $result")
+                }
+            }
+            clickPlutoPlay(attempt + 1)
+        }, 3_000)
     }
 
     /** Muestra el WebView a pantalla completa (el player de la página se ve ahí). */
@@ -1496,6 +1519,20 @@ class PlayerActivity : AppCompatActivity() {
         playerTools.visibility = View.GONE
         loadingPanel.visibility = View.GONE
         errorPanel.visibility = View.GONE
+    }
+
+    /** Pide a la página (mismo origen y cookies) la URL real del vídeo. */
+    private fun requestPlutoStream(attempt: Int) {
+        if (videoFound || isFinishing || isDestroyed || attempt > 6) return
+        handler.postDelayed({
+            if (videoFound || isFinishing) return@postDelayed
+            runCatching {
+                webView.evaluateJavascript(PLUTO_STREAM_JS) { result ->
+                    Log.d(TAG, "pluto-stream -> $result")
+                }
+            }
+            requestPlutoStream(attempt + 1)
+        }, 3_500)
     }
 
     /** Cierra avisos (consentimiento, "descargar app") sin arrancar nada más. */
@@ -1783,6 +1820,52 @@ class PlayerActivity : AppCompatActivity() {
 
     companion object {
         /** Intenta arrancar el reproductor de la página (Pluto TV y similares). */
+        /**
+         * Consulta StreamingUrl desde la propia página (mismo origen y cookies), que es
+         * lo único que el servidor acepta, y entrega la URL del vídeo al reproductor.
+         */
+        private const val PLUTO_STREAM_JS = """
+            (function(){
+              try{
+                var m = location.pathname.match(/\/(?:movies|shows)\/([0-9a-fA-F]{24})/);
+                if(!m){ console.log('pluto: sin id en ' + location.pathname); return 'noid'; }
+                var id = m[1];
+                var vars = JSON.stringify({params:{appVersion:'10.12.1266',contentId:id,contentType:'vod',drm:'widevine',drmLevel:'L3',streamType:'stitcher'}});
+                var ext = JSON.stringify({tnPersistedDocumentHash:'d2210e84a51ed4a4382c15720a7366ee955d6354ee76039f58a34ecf274134b7'});
+                var url = '/api/tn/app-shell/graphql/?operationName=StreamingUrl&variables=' + encodeURIComponent(vars) + '&extensions=' + encodeURIComponent(ext);
+                fetch(url, {headers:{'x-apollo-operation-name':'StreamingUrl','apollo-require-preflight':'true'}})
+                  .then(function(r){return r.text();})
+                  .then(function(t){
+                    try{
+                      var j = JSON.parse(t);
+                      var s = j && j.data && j.data.streamingUrl;
+                      var u = s && (s.url || (s.stitched && s.stitched.paths && s.stitched.paths[0] && s.stitched.paths[0].path));
+                      console.log('pluto: ' + t.slice(0,200));
+                      if(u){ VmoxBridge.report(u); } else { console.log('pluto sin url'); }
+                    }catch(e){ console.log('pluto parse ' + e.message); }
+                  })
+                  .catch(function(e){ console.log('pluto fetch ' + e.message); });
+                return 'ok';
+              }catch(e){ return 'err'; }
+            })()
+        """
+
+        /** Pulsa "Reproducir ahora"/"Resume" en la ficha de Pluto. */
+        private const val PLUTO_PLAY_JS = """
+            (function(){
+              try{
+                var txt=function(el){return ((el.textContent||el.innerText||'')+'').replace(/\s+/g,' ').trim().toLowerCase();};
+                var all=document.querySelectorAll('button,a,[role="button"]');
+                for(var i=0;i<all.length;i++){
+                  var t=txt(all[i]);
+                  if(t.indexOf('seguir en sitio')>=0||t.indexOf('continuar en la web')>=0){all[i].click();continue;}
+                  if(t.indexOf('reproducir ahora')>=0||t.indexOf('reanudar')>=0||t.indexOf('resume ' )>=0||t.indexOf('play s')>=0||t.indexOf('ver ahora')>=0){all[i].click();return 'click';}
+                }
+                return 'none';
+              }catch(e){return 'err';}
+            })()
+        """
+
         /** Solo cierra avisos de la página; no pulsa play. */
         private const val DISMISS_JS = """
             (function(){
