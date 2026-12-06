@@ -3,9 +3,11 @@ package com.appsmarttechnology.vmoxplay
 import android.content.Intent
 import android.os.Bundle
 import android.view.View
+import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -16,14 +18,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Galería de una sección (Películas, Series, Doramas o Animes). */
+/** Galería de una sección (Películas, Series, Doramas o Animes) con chips de género. */
 class CatalogActivity : AppCompatActivity() {
 
     private var kind: String = "movie"
     private var nextPage: Int? = 1
     private var loading = false
+    private var selectedGenre: String? = null
+    private val loaded = ArrayList<SearchResult>()
     private lateinit var adapter: MovieAdapter
     private lateinit var progress: ProgressBar
+    private lateinit var chipsContainer: LinearLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -35,6 +40,7 @@ class CatalogActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.btnBack).setOnClickListener { finish() }
         findViewById<TextView>(R.id.txtCatalogTitle).text = title
         progress = findViewById(R.id.progressCatalog)
+        chipsContainer = findViewById(R.id.chipsContainer)
 
         val recycler = findViewById<RecyclerView>(R.id.recyclerCatalog)
         recycler.layoutManager = GridLayoutManager(this, 3)
@@ -51,8 +57,61 @@ class CatalogActivity : AppCompatActivity() {
 
         BottomBar.bind(this, kind)
 
+        loadGenres()
         loadNext()
     }
+
+    private fun loadGenres() {
+        if (kind == "dorama") return
+        lifecycleScope.launch {
+            val genres = withContext(Dispatchers.IO) {
+                runCatching { CatalogApi.genres(kind) }.getOrDefault(emptyList())
+            }
+            if (genres.isEmpty()) return@launch
+            chipsData.clear()
+            chipsData.addAll(genres)
+            refreshChips()
+        }
+    }
+
+    private fun addChip(label: String, slug: String?) {
+        val chip = TextView(this).apply {
+            text = label
+            textSize = 12f
+            setTextColor(
+                ContextCompat.getColor(
+                    this@CatalogActivity,
+                    if (selectedGenre == slug) R.color.on_accent else R.color.text_primary
+                )
+            )
+            setBackgroundColor(
+                ContextCompat.getColor(
+                    this@CatalogActivity,
+                    if (selectedGenre == slug) R.color.accent else R.color.panel_high
+                )
+            )
+            setPadding(dp(12), dp(7), dp(12), dp(7))
+            setOnClickListener {
+                selectedGenre = slug
+                refreshChips()
+                applyFilter()
+            }
+        }
+        chipsContainer.addView(chip, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { marginEnd = dp(8) })
+    }
+
+    private fun refreshChips() {
+        chipsContainer.removeAllViews()
+        // Se vuelven a pedir al refrescar: guardamos la lista en el tag del contenedor.
+        val genres = chipsData
+        addChip("Todos", null)
+        genres.forEach { (slug, name) -> addChip(name, slug) }
+    }
+
+    private val chipsData = ArrayList<Pair<String, String>>()
 
     private fun loadNext() {
         if (loading) return
@@ -66,9 +125,19 @@ class CatalogActivity : AppCompatActivity() {
             loading = false
             progress.visibility = View.GONE
             if (catalogPage == null) return@launch
-            if (page == 1) adapter.submit(catalogPage.items) else adapter.append(catalogPage.items)
+            loaded += catalogPage.items
+            if (chipsData.isEmpty()) {
+                catalogPage.items.firstOrNull()?.let { }
+            }
+            applyFilter()
             nextPage = catalogPage.nextPage
         }
+    }
+
+    private fun applyFilter() {
+        val genre = selectedGenre
+        val items = if (genre == null) loaded else loaded.filter { it.genreSlugs.contains(genre) }
+        adapter.submit(items)
     }
 
     private fun openDetail(result: SearchResult) {
@@ -80,6 +149,7 @@ class CatalogActivity : AppCompatActivity() {
         )
     }
 
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     companion object {
         const val EXTRA_KIND = "com.appsmarttechnology.vmoxplay.CATALOG_KIND"

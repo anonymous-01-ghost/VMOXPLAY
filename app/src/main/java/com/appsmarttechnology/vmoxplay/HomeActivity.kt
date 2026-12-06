@@ -30,6 +30,16 @@ class HomeActivity : AppCompatActivity() {
 
         BottomBar.bind(this, "home")
 
+        val homeSearch = findViewById<android.widget.EditText>(R.id.homeSearch)
+        findViewById<TextView>(R.id.btnHomeSearch).setOnClickListener {
+            val query = homeSearch.text.toString().trim()
+            if (query.isBlank()) return@setOnClickListener
+            startActivity(
+                Intent(this, MainActivity::class.java)
+                    .putExtra(MainActivity.EXTRA_QUERY, query)
+            )
+        }
+
         val container = findViewById<LinearLayout>(R.id.sectionsContainer)
         val sections = listOf(
             Section("movie", "Películas"),

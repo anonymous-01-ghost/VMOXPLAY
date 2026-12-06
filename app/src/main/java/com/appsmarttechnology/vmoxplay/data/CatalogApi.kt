@@ -33,6 +33,21 @@ object CatalogApi {
         return parseItems(items)
     }
 
+    /** Géneros disponibles para un tipo (slug a nombre), para los chips de las galerías. */
+    fun genres(kind: String): List<Pair<String, String>> {
+        val body = getJson("$API_BASE/listing?kind=$kind&page=1") ?: return emptyList()
+        val filters = body.optJSONObject("catalog_filters") ?: return emptyList()
+        val array = filters.optJSONArray("genres") ?: return emptyList()
+        val out = ArrayList<Pair<String, String>>()
+        for (index in 0 until array.length()) {
+            val genre = array.optJSONObject(index) ?: continue
+            val slug = genre.optString("slug")
+            if (slug.isBlank()) continue
+            out += slug to genre.optString("title").ifBlank { slug }
+        }
+        return out
+    }
+
     /** Página del catálogo por tipo: `movie` o `serie`. Devuelve también la página siguiente. */
     fun list(kind: String, page: Int, order: String = "views_total"): CatalogPage {
         val body = getJson("$API_BASE/listing?kind=$kind&order=$order&page=$page")

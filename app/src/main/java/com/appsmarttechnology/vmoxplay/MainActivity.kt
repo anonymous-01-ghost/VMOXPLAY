@@ -177,6 +177,12 @@ class MainActivity : AppCompatActivity() {
         selectTab(Tab.MOVIES)
         applyTabExtra(intent)
 
+        val initialQuery = intent.getStringExtra(EXTRA_QUERY)
+        if (!initialQuery.isNullOrBlank()) {
+            inputQuery.setText(initialQuery)
+            startSearch()
+        }
+
         // Indexado del catálogo en segundo plano (reanudable entre arranques).
         lifecycleScope.launch {
             CatalogIndexer.ensureIndexed(this@MainActivity) { status ->
@@ -712,6 +718,7 @@ class MainActivity : AppCompatActivity() {
         /** Si el catálogo local da menos resultados que esto, se busca también en vivo. */
         const val MIN_LOCAL_RESULTS = 8
         const val EXTRA_TAB = "com.appsmarttechnology.vmoxplay.TAB"
+        const val EXTRA_QUERY = "com.appsmarttechnology.vmoxplay.QUERY"
     }
 
     override fun onNewIntent(intent: Intent) {

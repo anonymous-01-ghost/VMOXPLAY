@@ -13,5 +13,7 @@ data class SearchResult(
     val year: String? = null,
     val kind: String = "Película",
     val sourceId: String? = null,
-    val sourceLabel: String? = null
+    val sourceLabel: String? = null,
+    /** Géneros (slugs) del título, para filtrar las galerías. */
+    val genreSlugs: List<String> = emptyList()
 )
