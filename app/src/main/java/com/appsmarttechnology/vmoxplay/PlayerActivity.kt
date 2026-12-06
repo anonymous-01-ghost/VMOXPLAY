@@ -651,9 +651,13 @@ class PlayerActivity : AppCompatActivity() {
         if (isFullscreen) {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-            containerParams.height = ViewGroup.LayoutParams.MATCH_PARENT
+            // Mantener el encabezado visible y dedicar al vídeo el espacio restante.
+            playerTopBar.visibility = View.VISIBLE
+            containerParams.height = 0
+            if (containerParams is android.widget.LinearLayout.LayoutParams) {
+                containerParams.weight = 1f
+            }
             playerInfoScroll.visibility = View.GONE
-            playerTopBar.visibility = View.GONE
             btnFullscreen.text = "⤡"
             enterImmersiveMode()
             showNotice("Pantalla completa horizontal")
@@ -661,6 +665,9 @@ class PlayerActivity : AppCompatActivity() {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
             containerParams.height = dp(220)
+            if (containerParams is android.widget.LinearLayout.LayoutParams) {
+                containerParams.weight = 0f
+            }
             playerInfoScroll.visibility = View.VISIBLE
             playerTopBar.visibility = View.VISIBLE
             btnFullscreen.text = "⛶"
