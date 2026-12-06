@@ -63,6 +63,21 @@ object CatalogApi {
         )
     }
 
+    /** Catálogo filtrado por género usando la taxonomía real de P1. */
+    fun byGenre(genreSlug: String, page: Int): CatalogPage {
+        val body = getJson("$API_BASE/taxonomies/genre/$genreSlug?page=$page")
+            ?: return CatalogPage(emptyList(), null)
+        val items = body.optJSONArray("items") ?: return CatalogPage(emptyList(), null)
+        val pagination = body.optJSONObject("pagination")
+        val hasNext = pagination?.optBoolean("has_next", false) ?: false
+        val totalPages = pagination?.optInt("total_pages", 0) ?: 0
+        return CatalogPage(
+            items = parseItems(items),
+            nextPage = if (hasNext) page + 1 else null,
+            totalPages = totalPages
+        )
+    }
+
     /** Devuelve la URL del reproductor incrustado (o null si la ficha no la expone). */
     fun playbackUrl(pageUrl: String): String? {
         if (pageUrl.contains("/e/movie/") || pageUrl.contains("/e/serie/")) return pageUrl

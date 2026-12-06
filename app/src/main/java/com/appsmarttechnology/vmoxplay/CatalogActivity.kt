@@ -38,6 +38,9 @@ class CatalogActivity : AppCompatActivity() {
     private var nextPage: Int? = 1
     private var loading = false
     private var selectedGenre: String? = null
+    private var genrePage: Int = 1
+    private var genreHasMore: Boolean = true
+    private var genreLoading: Boolean = false
     private val loaded = ArrayList<SearchResult>()
     private val v3Client: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -270,28 +273,33 @@ class CatalogActivity : AppCompatActivity() {
             loadNext()
             return
         }
-        if (loading) return
-        loading = true
+        // Se usa la taxonomía de género real de la API (con sus propias páginas).
+        loaded.clear()
+        adapter.submit(emptyList())
+        nextPage = null
+        genrePage = 1
+        genreHasMore = true
+        loadGenreNext()
+    }
+
+    /** Carga la siguiente página del género elegido (taxonomía real de P1). */
+    private fun loadGenreNext() {
+        val slug = selectedGenre ?: return
+        if (genreLoading || !genreHasMore) return
+        genreLoading = true
         progress.visibility = View.VISIBLE
         lifecycleScope.launch {
-            loaded.clear()
-            var page: Int? = 1
-            var scanned = 0
-            var collected = 0
-            while (page != null && collected < 60 && scanned < 25) {
-                val catalogPage = withContext(Dispatchers.IO) {
-                    runCatching { CatalogApi.list(kind, page) }.getOrNull()
-                } ?: break
-                scanned += 1
-                val matches = catalogPage.items.filter { it.genreSlugs.contains(slug) && kindMatches(it.kind, kind) }
-                loaded += matches
-                collected += matches.size
-                page = catalogPage.nextPage
+            val catalogPage = withContext(Dispatchers.IO) {
+                runCatching { CatalogApi.byGenre(slug, genrePage) }.getOrNull()
             }
-            nextPage = page
-            loading = false
+            genreLoading = false
             progress.visibility = View.GONE
+            android.util.Log.d("VMOXCat", "género $slug p$genrePage -> ${catalogPage?.items?.size} items")
+            if (catalogPage == null) return@launch
+            loaded += catalogPage.items.filter { kindMatches(it.kind, kind) }
             adapter.submit(loaded)
+            genreHasMore = catalogPage.nextPage != null
+            if (catalogPage.nextPage != null) genrePage += 1
         }
     }
 
