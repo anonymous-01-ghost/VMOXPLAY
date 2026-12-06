@@ -137,10 +137,10 @@ object HtmlSourceEngine {
     suspend fun playbackCandidates(source: Source, pageUrl: String): List<PlaybackCandidate> =
         withContext(Dispatchers.IO) {
             val candidates = LinkedHashSet<PlaybackCandidate>()
-            val playerPage = if (source.domain.contains("icuevana3")) {
-                pageUrl.trimEnd('/') + "/ver.html"
-            } else {
-                pageUrl
+            val playerPage = when {
+                source.domain.contains("icuevana3") -> pageUrl.trimEnd('/') + "/ver.html"
+                source.domain.contains("pelisplusto") -> pageUrl.trimEnd('/') + "/play/"
+                else -> pageUrl
             }
 
             val html = fetchHtml(playerPage, source)
@@ -159,6 +159,14 @@ object HtmlSourceEngine {
                 .findAll(html)
                 .forEach { match ->
                     candidates += PlaybackCandidate(match.groupValues[1], true)
+                }
+
+            // 2b) Cualquier URL directa de vídeo incrustada en la página.
+            Regex("https?://[^\"'\\s<>]+\\.(?:mp4|m3u8)[^\"'\\s<>]*")
+                .findAll(html)
+                .forEach { match ->
+                    val url = match.value.replace("&amp;", "&")
+                    candidates += PlaybackCandidate(url, true)
                 }
 
             // 3) Servidores/embeds de cuevana3v.
