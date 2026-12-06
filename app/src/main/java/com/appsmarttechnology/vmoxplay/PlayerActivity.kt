@@ -55,6 +55,7 @@ import androidx.media3.exoplayer.dash.DashMediaSource
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.activity.OnBackPressedCallback
 import androidx.media3.ui.PlayerView
 import coil.load
 import com.appsmarttechnology.vmoxplay.data.CatalogApi
@@ -233,6 +234,15 @@ class PlayerActivity : AppCompatActivity() {
         nextPoster = intent.getStringExtra(EXTRA_NEXT_POSTER).orEmpty()
 
         setContentView(R.layout.activity_player)
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (isFullscreen) {
+                    toggleFullscreen()
+                } else {
+                    finish()
+                }
+            }
+        })
         playerPage = findViewById(R.id.playerPage)
         playerView = findViewById(R.id.playerView)
         playerContainer = findViewById(R.id.playerContainer)
@@ -1652,14 +1662,6 @@ class PlayerActivity : AppCompatActivity() {
     // ---------------------------------------------------------------- Ciclo de vida
 
     @Deprecated("Deprecated in Android; use the back dispatcher in new activities.")
-    override fun onBackPressed() {
-        if (isFullscreen) {
-            toggleFullscreen()
-            return
-        }
-        super.onBackPressed()
-    }
-
     override fun onStart() {
         super.onStart()
         if (::player.isInitialized && resumeOnStart) {
