@@ -33,6 +33,9 @@ class HomeActivity : AppCompatActivity() {
         val homeSearch = findViewById<android.widget.EditText>(R.id.homeSearch)
         findViewById<TextView>(R.id.btnHomeSearch).setOnClickListener {
             val query = homeSearch.text.toString().trim()
+            homeSearch.clearFocus()
+            val imm = getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+            imm?.hideSoftInputFromWindow(homeSearch.windowToken, 0)
             if (query.isBlank()) return@setOnClickListener
             startActivity(
                 Intent(this, MainActivity::class.java)

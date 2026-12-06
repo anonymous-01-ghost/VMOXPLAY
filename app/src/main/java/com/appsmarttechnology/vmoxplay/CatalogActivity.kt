@@ -9,6 +9,8 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -77,15 +79,39 @@ class CatalogActivity : AppCompatActivity() {
 
         val catalogSearch = findViewById<EditText>(R.id.catalogSearch)
         findViewById<TextView>(R.id.btnCatalogSearch).setOnClickListener {
+            hideKeyboard(catalogSearch)
             runSearch(catalogSearch.text.toString().trim())
         }
         catalogSearch.setOnEditorActionListener { _, _, _ ->
+            hideKeyboard(catalogSearch)
             runSearch(catalogSearch.text.toString().trim())
             true
         }
 
         loadGenres()
         loadNext()
+    }
+
+    /** Oculta el teclado al buscar para que no tape la galería. */
+    private fun hideKeyboard(view: EditText) {
+        val imm = getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+        // "Siempre oculto": impide que el sistema vuelva a abrir el teclado al buscar.
+        window.setSoftInputMode(
+            android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN or
+                android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        )
+        WindowInsetsControllerCompat(window, view).hide(WindowInsetsCompat.Type.ime())
+        view.clearFocus()
+        // Se quita el foco del campo para que el IME no se vuelva a abrir.
+        findViewById<android.view.View>(android.R.id.content).apply {
+            isFocusableInTouchMode = true
+            requestFocus()
+        }
+        // El token del decorView es el que de verdad cierra el IME en todas las versiones.
+        imm?.hideSoftInputFromWindow(window.decorView.windowToken, 0)
+        view.postDelayed({
+            imm?.hideSoftInputFromWindow(window.decorView.windowToken, 0)
+        }, 200)
     }
 
     /** Busca dentro de esta sección y filtra por su tipo. */
