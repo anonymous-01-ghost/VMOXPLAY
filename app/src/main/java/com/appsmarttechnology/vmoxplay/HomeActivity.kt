@@ -86,6 +86,7 @@ class HomeActivity : AppCompatActivity() {
                 .putExtra(DetailActivity.EXTRA_PAGE_URL, result.pageUrl)
                 .putExtra(DetailActivity.EXTRA_TITLE, result.title)
                 .putExtra(DetailActivity.EXTRA_POSTER, result.posterUrl.orEmpty())
+                .putExtra(DetailActivity.EXTRA_SOURCE_ID, result.sourceId.orEmpty())
         )
     }
 }

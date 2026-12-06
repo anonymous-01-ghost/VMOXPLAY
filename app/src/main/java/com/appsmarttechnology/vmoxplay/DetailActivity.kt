@@ -151,6 +151,9 @@ class DetailActivity : AppCompatActivity() {
                 return@launch
             }
             genericEpisodes = data.episodes
+            details = data.details
+            detailProgress.isVisible = false
+            txtDetailError.isVisible = false
             bind(data.details)
             buildSeasons(data.details)
             renderEpisodes(data.episodes)
