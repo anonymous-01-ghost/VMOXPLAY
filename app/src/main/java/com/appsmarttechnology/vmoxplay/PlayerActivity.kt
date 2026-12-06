@@ -651,8 +651,19 @@ class PlayerActivity : AppCompatActivity() {
         if (isFullscreen) {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-            // Mantener el encabezado visible y dedicar al vídeo el espacio restante.
-            playerTopBar.visibility = View.VISIBLE
+            // En fullscreen el encabezado es una superposición temporal del vídeo,
+            // no ocupa altura ni reduce el área de reproducción.
+            (playerTopBar.parent as? ViewGroup)?.removeView(playerTopBar)
+            playerContainer.addView(
+                playerTopBar,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    dp(64),
+                    Gravity.TOP
+                )
+            )
+            playerTopBar.visibility = View.GONE
+            btnPip.visibility = View.GONE
             containerParams.height = 0
             if (containerParams is android.widget.LinearLayout.LayoutParams) {
                 containerParams.weight = 1f
@@ -660,16 +671,27 @@ class PlayerActivity : AppCompatActivity() {
             playerInfoScroll.visibility = View.GONE
             btnFullscreen.text = "⤡"
             enterImmersiveMode()
+            playerView.showController()
             showNotice("Pantalla completa horizontal")
         } else {
             requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             playerView.resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+            (playerTopBar.parent as? ViewGroup)?.removeView(playerTopBar)
+            playerPage.addView(
+                playerTopBar,
+                0,
+                android.widget.LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    dp(64)
+                ).apply { bottomMargin = dp(10) }
+            )
+            playerTopBar.visibility = View.VISIBLE
+            btnPip.visibility = if (packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) View.VISIBLE else View.GONE
             containerParams.height = dp(220)
             if (containerParams is android.widget.LinearLayout.LayoutParams) {
                 containerParams.weight = 0f
             }
             playerInfoScroll.visibility = View.VISIBLE
-            playerTopBar.visibility = View.VISIBLE
             btnFullscreen.text = "⛶"
             WindowCompat.setDecorFitsSystemWindows(window, true)
             showSystemBars()
@@ -1049,6 +1071,11 @@ class PlayerActivity : AppCompatActivity() {
             })
         }
         playerView.player = player
+        playerView.setControllerVisibilityListener { visibility ->
+            if (isFullscreen) {
+                playerTopBar.visibility = if (visibility == View.VISIBLE) View.VISIBLE else View.GONE
+            }
+        }
         player.setPlaybackSpeed(speed)
         player.setSeekBackIncrementMs(SKIP_INTERVAL_MS)
         player.setSeekForwardIncrementMs(SKIP_INTERVAL_MS)
