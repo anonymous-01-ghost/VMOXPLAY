@@ -9,7 +9,10 @@ enum class SourceKind {
     HTML,
 
     /** Aplicación Next.js que solo se puede leer con el WebView. */
-    NEXTJS
+    NEXTJS,
+
+    /** Página sin buscador útil: se localiza por búsqueda web y se reproduce por WebView. */
+    WEB
 }
 
 /**
@@ -104,22 +107,20 @@ object SourceRegistry {
         )
     )
 
-    /** Pendientes de verificar (la red o el sitio no dejan leerlos todavía). */
-    val PENDING_SOURCES = listOf(
-        Source(
-            "v4", "v4", "PelisPlus Lat", "pelisplus-lat.com", SourceKind.HTML,
-            searchPath = "/?s=",
-            detailPaths = listOf("/pelicula/", "/serie/")
-        ),
-        Source(
-            "v5", "v5", "Cuevanar", "cue-vana3.org", SourceKind.HTML,
-            searchPath = "/?s=",
-            detailPaths = listOf("/pelicula/", "/serie/")
-        )
+    /** Páginas Next.js: su buscador está roto, se localizan por búsqueda web. */
+    val WEB_SOURCES = listOf(
+        Source("v1", "v1", "321MoviesFree", "ww20.321moviesfree.com", SourceKind.WEB, verified = true),
+        Source("v2", "v2", "PeliculaPlay", "peliculaplay.com", SourceKind.WEB, verified = true),
+        Source("v3", "v3", "123Pelicula", "ver.123pelicula.com", SourceKind.WEB, verified = true),
+        Source("v4", "v4", "Cuevana4BR", "es.cuevana4br.com", SourceKind.WEB, verified = true),
+        Source("v5", "v5", "123FlmsFree", "ww1.123flmsfree.com", SourceKind.WEB, verified = true),
+        Source("v6", "v6", "DramasFree", "www3.dramasfree.com", SourceKind.WEB, verified = true),
+        Source("v7", "v7", "PlaysPelis", "video.playspelis.com", SourceKind.WEB, verified = true),
+        Source("v8", "v8", "Cuevana19", "play.cuevana19.com", SourceKind.WEB, verified = true),
+        Source("v9", "v9", "SoloLatino", "latino.solo-latino.com", SourceKind.WEB, verified = true)
     )
-
     /** Fuentes activas. */
-    val all: List<Source> = listOf(PELISPLUS) + HTML_SOURCES + listOf(LATANIME, TIOANIME, PLUTO) + PENDING_SOURCES
+    val all: List<Source> = listOf(PELISPLUS) + HTML_SOURCES + listOf(LATANIME, TIOANIME, PLUTO) + WEB_SOURCES
 
     /** Páginas que de verdad se consultan al buscar (verificadas). */
     val searchable: List<Source> = all.filter { it.enabled && it.verified }

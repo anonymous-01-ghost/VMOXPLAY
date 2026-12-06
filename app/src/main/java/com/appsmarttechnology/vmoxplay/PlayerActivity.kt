@@ -1289,7 +1289,8 @@ class PlayerActivity : AppCompatActivity() {
                         )
                     }
                     val mediaUrl = request.url.toString()
-                    val isOnDemand = mediaUrl.contains("/episode/") || mediaUrl.contains(".mp4")
+                    val plutoMedia = mediaUrl.contains("pluto.tv")
+                    val isOnDemand = !plutoMedia || mediaUrl.contains("/episode/") || mediaUrl.contains(".mp4")
                     val isAuxAudio = mediaUrl.contains("/audio/")
                     if (capturePlutoMedia && !request.isForMainFrame && isVideoUrl(mediaUrl) &&
                         isOnDemand && !isAuxAudio &&
@@ -1411,7 +1412,7 @@ class PlayerActivity : AppCompatActivity() {
 
         // Fuentes cuyo vídeo solo se puede ver pasando por su página (p. ej. Pluto TV).
         val activeSource = SourceRegistry.byId(sourceId)
-        if (activeSource != null && activeSource.webPlayer) {
+        if (activeSource != null && (activeSource.webPlayer || activeSource.kind == SourceKind.WEB)) {
             loadWebPlayerSource(activeSource)
             return
         }
@@ -1495,7 +1496,8 @@ class PlayerActivity : AppCompatActivity() {
     private fun loadWebPlayerSource(source: Source) {
         webPlayerMode = true
         lastLoadedUrl = pageUrl
-        val isSeries = pageUrl.contains("/shows/")
+        val isPluto = pageUrl.contains("pluto.tv")
+        val isSeries = isPluto && pageUrl.contains("/shows/")
         Log.d(TAG, "Fuente ${source.label}: serie=$isSeries $pageUrl")
         capturePlutoMedia = true
         loadPage(pageUrl, referer = "https://${source.domain}/")
