@@ -131,10 +131,22 @@ class CatalogActivity : AppCompatActivity() {
         val value = raw.orEmpty().lowercase()
         return when {
             value.startsWith("movie") || value.startsWith("pel") -> "movie"
+            value.startsWith("serie") -> "serie"
             value.startsWith("anime") || value.startsWith("anim") -> "anime"
             value.startsWith("dorama") -> "dorama"
-            else -> "serie"
+            else -> "otro"
         }
+    }
+
+    /** Solo lo que corresponde a la sección: nada de mezclar películas con series. */
+    private fun kindMatches(resultKind: String?, section: String): Boolean {
+        val expected = when (section) {
+            "movie" -> "movie"
+            "serie" -> "serie"
+            "anime" -> "anime"
+            else -> "dorama"
+        }
+        return normalizeKind(resultKind) == expected
     }
 
     private fun loadGenres() {
@@ -204,7 +216,7 @@ class CatalogActivity : AppCompatActivity() {
                     runCatching { CatalogApi.list(kind, page) }.getOrNull()
                 } ?: break
                 scanned += 1
-                val matches = catalogPage.items.filter { it.genreSlugs.contains(slug) }
+                val matches = catalogPage.items.filter { it.genreSlugs.contains(slug) && kindMatches(it.kind, kind) }
                 loaded += matches
                 collected += matches.size
                 page = catalogPage.nextPage
@@ -217,6 +229,20 @@ class CatalogActivity : AppCompatActivity() {
     }
 
     private fun loadNext() {
+        if (kind == "dorama") {
+            // P1 no tiene catálogo de doramas: se avisa y no se mezclan series.
+            progress.visibility = View.GONE
+            adapter.submit(emptyList())
+            nextPage = null
+            if (chipsContainer.childCount == 0) {
+                chipsContainer.addView(TextView(this).apply {
+                    text = "Sin doramas en el catálogo por ahora."
+                    setTextColor(androidx.core.content.ContextCompat.getColor(this@CatalogActivity, R.color.text_muted))
+                    textSize = 12f
+                })
+            }
+            return
+        }
         if (loading) return
         val page = nextPage ?: return
         loading = true
@@ -228,7 +254,7 @@ class CatalogActivity : AppCompatActivity() {
             loading = false
             progress.visibility = View.GONE
             if (catalogPage == null) return@launch
-            loaded += catalogPage.items
+            loaded += catalogPage.items.filter { kindMatches(it.kind, kind) }
             adapter.submit(loaded)
             nextPage = catalogPage.nextPage
         }
