@@ -147,6 +147,9 @@ class PlayerActivity : AppCompatActivity() {
     /** Solo en películas: en series se navega la ficha y se elige episodio. */
     @Volatile
     private var capturePlutoMedia = false
+    private var plutoSeasonIndex = 0
+    private var plutoDialogShown = false
+    private var plutoAllowSeasons = true
     private var historyKey: String = ""
     private var pageTitle: String = ""
     private var subtitle: String = ""
@@ -1494,15 +1497,99 @@ class PlayerActivity : AppCompatActivity() {
         lastLoadedUrl = pageUrl
         val isSeries = pageUrl.contains("/shows/")
         Log.d(TAG, "Fuente ${source.label}: serie=$isSeries $pageUrl")
-        if (isSeries) {
-            // En series se muestra la ficha para elegir temporada y episodio.
-            revealWebPlayer()
-            capturePlutoMedia = false
-        } else {
-            capturePlutoMedia = true
-        }
+        capturePlutoMedia = true
         loadPage(pageUrl, referer = "https://${source.domain}/")
-        if (!isSeries) clickPlutoPlay(attempt = 0)
+        if (isSeries) {
+            collectPlutoData(attempt = 0)
+        } else {
+            clickPlutoPlay(attempt = 0)
+        }
+    }
+
+    // ------------------------------------------------- Selector nativo de Pluto
+
+    /** Pide a la ficha (oculta) la lista de temporadas y episodios. */
+    private fun collectPlutoData(attempt: Int) {
+        if (videoFound || isFinishing || isDestroyed || attempt > 6) return
+        handler.postDelayed({
+            if (videoFound || isFinishing) return@postDelayed
+            val js = PLUTO_COLLECT_JS
+                .replace("__SEASON__", plutoSeasonIndex.toString())
+                .replace("__ALLOW__", if (plutoAllowSeasons) "true" else "false")
+            runCatching {
+                webView.evaluateJavascript(js) { result ->
+                    Log.d(TAG, "pluto-data -> ${result?.take(300)}")
+                    val raw = result?.trim()
+                    if (raw != null && raw.startsWith("\"") && raw.length > 40) {
+                        runCatching {
+                            val json = org.json.JSONTokener(raw).nextValue() as? String
+                            if (!json.isNullOrBlank()) onPlutoData(json)
+                        }
+                    }
+                }
+            }
+            if (plutoDialogShown) return@postDelayed
+            collectPlutoData(attempt + 1)
+        }, 4_000)
+    }
+
+    /** Muestra los diálogos nativos de temporada y episodio. */
+    private fun onPlutoData(json: String) {
+        if (isFinishing || isDestroyed) return
+        val obj = runCatching { org.json.JSONObject(json) }.getOrNull() ?: return
+        val seasons = obj.optJSONArray("seasons")
+        val episodes = obj.optJSONArray("episodes")
+
+        if (plutoAllowSeasons && seasons != null && seasons.length() > 0) {
+            val labels = ArrayList<String>()
+            for (i in 0 until seasons.length()) {
+                labels += seasons.optString(i, "Temporada ${i + 1}")
+            }
+            if (!plutoDialogShown) {
+                plutoDialogShown = true
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("Elige temporada")
+                    .setItems(labels.toTypedArray()) { _, which ->
+                        plutoSeasonIndex = which
+                        plutoDialogShown = false
+                        collectPlutoData(attempt = 0)
+                    }
+                    .setNegativeButton("Cancelar", null)
+                    .show()
+            }
+            return
+        }
+
+        if (episodes != null && episodes.length() > 0) {
+            val labels = ArrayList<String>()
+            for (i in 0 until episodes.length()) {
+                val item = episodes.optJSONObject(i)
+                val label = item?.optString("t")?.take(70) ?: "Episodio ${i + 1}"
+                if (label.contains("Temporada", true) || label.contains("Selected", true)) continue
+                labels += label
+            }
+            if (!plutoDialogShown) {
+                plutoDialogShown = true
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("Temporada ${plutoSeasonIndex + 1} · elige episodio")
+                    .setItems(labels.toTypedArray()) { _, which ->
+                        plutoDialogShown = false
+                        playPlutoEpisode(which)
+                    }
+                    .setNegativeButton("Cancelar", null)
+                    .show()
+            }
+        }
+    }
+
+    /** Pulsa el episodio elegido en la ficha oculta; el sniffer captura su HLS. */
+    private fun playPlutoEpisode(index: Int) {
+        Log.d(TAG, "Pluto: episodio $index de la temporada ${plutoSeasonIndex + 1}")
+        val js = PLUTO_PLAY_EPISODE_JS
+            .replace("__SEASON__", plutoSeasonIndex.toString())
+            .replace("__EPISODE__", index.toString())
+        runCatching { webView.evaluateJavascript(js, null) }
+        handler.postDelayed({ clickPlutoPlay(attempt = 0) }, 1_500)
     }
 
     /** Vuelve a ocultar la ficha de Pluto cuando el vídeo ya va en ExoPlayer. */
@@ -1736,6 +1823,11 @@ class PlayerActivity : AppCompatActivity() {
 
     private inner class VideoBridge {
         @JavascriptInterface
+        fun pluto(json: String?) {
+            if (json.isNullOrBlank()) return
+            runOnUiThread { onPlutoData(json) }
+        }
+        @JavascriptInterface
         fun report(url: String?) {
             if (url.isNullOrBlank()) return
             runOnUiThread { if (!videoFound && isVideoUrl(url)) onVideoDetected(url) }
@@ -1876,6 +1968,52 @@ class PlayerActivity : AppCompatActivity() {
                   .catch(function(e){ console.log('pluto fetch ' + e.message); });
                 return 'ok';
               }catch(e){ return 'err'; }
+            })()
+        """
+
+        /** Lee temporadas y episodios de la ficha (WebView oculto). */
+        private const val PLUTO_COLLECT_JS = """
+            (function(){
+              try{
+                var txt=function(e){return ((e.textContent||'')+'').replace(/\s+/g,' ').trim();};
+                var seasonIdx=__SEASON__; var allowSeasons=__ALLOW__;
+                var nodes=document.querySelectorAll('[data-testid="season-selector"] li a,[data-testid="season-selector"] li button,[data-testid="season-selector"] li');
+                var seasons=[]; var seen={};
+                for(var i=0;i<nodes.length;i++){var t=txt(nodes[i]); var mm=t.match(/^(temporada\s*\d+)/i); if(mm&&!seen[mm[1].toLowerCase()]){seen[mm[1].toLowerCase()]=1;seasons.push(mm[1]);}}
+                if(!allowSeasons){seasons=[];}
+                if(seasonIdx>0){
+                  var k=0;
+                  for(var j=0;j<nodes.length;j++){var tt=txt(nodes[j]); if(/^temporada\s*\d+/i.test(tt)){ if(k===seasonIdx){nodes[j].click();} k++; }}
+                  return JSON.stringify({seasons:[], episodes:[]});
+                }
+                var eps=[]; var seenE={};
+                var items=document.querySelectorAll('[data-testid*="episode" i],a[href*="/episode"]');
+                for(var m=0;m<items.length;m++){var et=txt(items[m]); if(et.length>2&&!seenE[et]){seenE[et]=1;eps.push({t:et.slice(0,80)});}}
+                return JSON.stringify({seasons:seasons, episodes:eps});
+              }catch(e){return JSON.stringify({seasons:[],episodes:[]});}
+            })()
+        """
+
+        /** Pulsa el episodio elegido en la ficha oculta. */
+        private const val PLUTO_PLAY_EPISODE_JS = """
+            (function(){
+              try{
+                var txt=function(e){return ((e.textContent||'')+'').replace(/\s+/g,' ').trim();};
+                var seasonIdx=__SEASON__; var allowSeasons=__ALLOW__; var episodeIdx=__EPISODE__;
+                var nodes=document.querySelectorAll('[data-testid="season-selector"] li a,[data-testid="season-selector"] li button,[data-testid="season-selector"] li');
+                var k=0;
+                for(var j=0;j<nodes.length;j++){var tt=txt(nodes[j]); if(/^temporada\s*\d+/i.test(tt)){ if(k===seasonIdx){nodes[j].click();break;} k++; }}
+                setTimeout(function(){
+                  try{
+                    var title=document.querySelector('[data-testid="episodes-grid-title"]');
+                    var root=title?title.parentElement:document.body;
+                    var items=root.querySelectorAll('a,button,[role="button"],li');
+                    var e=0;
+                    for(var m=0;m<items.length;m++){var et=txt(items[m]); if(/^s\d+\s*e\d+/i.test(et)||/episodio\s*\d+/i.test(et)){ if(e===episodeIdx){items[m].click();return;} e++; }}
+                  }catch(err){}
+                }, 2500);
+                return 'ok';
+              }catch(e){return 'err';}
             })()
         """
 
