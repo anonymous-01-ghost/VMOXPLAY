@@ -49,6 +49,8 @@ class CatalogActivity : AppCompatActivity() {
             }
         })
 
+        BottomBar.bind(this, kind)
+
         loadNext()
     }
 

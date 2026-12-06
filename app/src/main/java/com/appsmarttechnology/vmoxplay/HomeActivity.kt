@@ -28,6 +28,8 @@ class HomeActivity : AppCompatActivity() {
             startActivity(Intent(this, ProfileActivity::class.java))
         }
 
+        BottomBar.bind(this, "home")
+
         val container = findViewById<LinearLayout>(R.id.sectionsContainer)
         val sections = listOf(
             Section("movie", "Películas"),

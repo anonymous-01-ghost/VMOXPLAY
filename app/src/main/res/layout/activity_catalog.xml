@@ -55,4 +55,6 @@
         android:layout_marginBottom="12dp"
         android:indeterminateTint="@color/accent"
         android:visibility="gone" />
+
+    <include layout="@layout/view_bottom_bar" />
 </LinearLayout>
