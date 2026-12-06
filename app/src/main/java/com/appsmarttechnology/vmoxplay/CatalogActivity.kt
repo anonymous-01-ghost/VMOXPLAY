@@ -14,10 +14,14 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.appsmarttechnology.vmoxplay.data.CatalogApi
 import com.appsmarttechnology.vmoxplay.data.SearchResult
+import com.appsmarttechnology.vmoxplay.data.SourceConfig
 import com.appsmarttechnology.vmoxplay.data.catalog.HtmlSourceEngine
 import com.appsmarttechnology.vmoxplay.data.catalog.PlutoEngine
 import com.appsmarttechnology.vmoxplay.data.catalog.SourceRegistry
 import com.appsmarttechnology.vmoxplay.ui.MovieAdapter
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -33,6 +37,12 @@ class CatalogActivity : AppCompatActivity() {
     private var loading = false
     private var selectedGenre: String? = null
     private val loaded = ArrayList<SearchResult>()
+    private val v3Client: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(12, TimeUnit.SECONDS)
+            .build()
+    }
     private val chipsData = ArrayList<Pair<String, String>>()
     private lateinit var adapter: MovieAdapter
     private lateinit var progress: ProgressBar
@@ -112,9 +122,18 @@ class CatalogActivity : AppCompatActivity() {
             nextPage = null
             loaded.clear()
             val expected = normalizeKind(kind)
-            val matches = results
+            var matches = results
                 .filter { normalizeKind(it.kind) == expected }
                 .distinctBy { it.title.lowercase() + "|" + it.pageUrl }
+            // En Películas y Series no debe salir anime; en Animes sí, aunque la fuente
+            // clasifique la película de anime como /pelicula/ (v3, Pluto).
+            matches = when (kind) {
+                "movie", "serie" -> matches.filter { !isAnime(it) }
+                "anime" -> results
+                    .filter { normalizeKind(it.kind) == "anime" || isAnime(it) }
+                    .distinctBy { it.title.lowercase() + "|" + it.pageUrl }
+                else -> matches
+            }
             android.util.Log.d(
                 "VMOXCat",
                 "buscar «$query» en $kind: ${results.size} resultados, ${matches.size} coinciden (todas las páginas)"
@@ -147,6 +166,28 @@ class CatalogActivity : AppCompatActivity() {
             else -> "dorama"
         }
         return normalizeKind(resultKind) == expected
+    }
+
+    /** ¿Es anime? Se usa para no mezclar anime en Películas/Series. */
+    private suspend fun isAnime(result: SearchResult): Boolean {
+        if (result.genreSlugs.contains("anime")) return true
+        if (ANIME_TITLE.containsMatchIn(result.title)) return true
+        if (result.sourceId == "v3") return v3IsAnime(result.pageUrl)
+        if (result.sourceId == "lat" || result.sourceId == "tio") return true
+        return false
+    }
+
+    /** v3 marca sus fichas de anime con el género `genero=anime`. */
+    private suspend fun v3IsAnime(url: String): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val request = Request.Builder()
+                .url(url)
+                .header("User-Agent", SourceConfig.USER_AGENT)
+                .build()
+            v3Client.newCall(request).execute().use { response ->
+                response.body?.string().orEmpty().contains("genero=anime", ignoreCase = true)
+            }
+        }.getOrDefault(false)
     }
 
     private fun loadGenres() {
@@ -277,6 +318,18 @@ class CatalogActivity : AppCompatActivity() {
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     companion object {
+        /** Franquicias de anime habituales (v3 y Pluto las sirven como "película"). */
+        private val ANIME_TITLE = Regex(
+            "naruto|boruto|shippuden|dragon ball|one piece|pok[eé]mon|bleach|inuyasha|" +
+                "sailor moon|demon slayer|kimetsu|attack on titan|shingeki|jujutsu|boku no hero|" +
+                "my hero academia|sword art online|evangelion|fullmetal|ghibli|anime|" +
+                "caballeros del zodiaco|saint seiya|digimon|yu-?gi-?oh|hunter x hunter|" +
+                "tokyo ghoul|death note|chainsaw man|solo leveling|doraemon|shin-chan|" +
+                "detective conan|black clover|fairy tail|captain tsubasa|oliver y benji|" +
+                "samurai x|rurouni kenshin",
+            RegexOption.IGNORE_CASE
+        )
+
         const val EXTRA_KIND = "com.appsmarttechnology.vmoxplay.CATALOG_KIND"
         const val EXTRA_TITLE = "com.appsmarttechnology.vmoxplay.CATALOG_TITLE"
     }
