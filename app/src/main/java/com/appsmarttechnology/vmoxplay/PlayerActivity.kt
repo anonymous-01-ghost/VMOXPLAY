@@ -144,6 +144,9 @@ class PlayerActivity : AppCompatActivity() {
     /** Pluto y similares: se muestra la página y se usa su propio reproductor. */
     @Volatile
     private var webPlayerMode = false
+    /** Solo en películas: en series se navega la ficha y se elige episodio. */
+    @Volatile
+    private var capturePlutoMedia = false
     private var historyKey: String = ""
     private var pageTitle: String = ""
     private var subtitle: String = ""
@@ -1283,7 +1286,10 @@ class PlayerActivity : AppCompatActivity() {
                         )
                     }
                     val mediaUrl = request.url.toString()
-                    if (!request.isForMainFrame && isVideoUrl(mediaUrl) &&
+                    val isOnDemand = mediaUrl.contains("/episode/") || mediaUrl.contains(".mp4")
+                    val isAuxAudio = mediaUrl.contains("/audio/")
+                    if (capturePlutoMedia && !request.isForMainFrame && isVideoUrl(mediaUrl) &&
+                        isOnDemand && !isAuxAudio &&
                         !request.method.equals("OPTIONS", ignoreCase = true)
                     ) {
                         capturedVideoHeaders = HashMap(request.requestHeaders)
@@ -1484,11 +1490,33 @@ class PlayerActivity : AppCompatActivity() {
      * reproducirlo con ExoPlayer (la web nunca se muestra).
      */
     private fun loadWebPlayerSource(source: Source) {
-        Log.d(TAG, "Fuente ${source.label}: resolviendo stream en WebView oculto")
         webPlayerMode = true
         lastLoadedUrl = pageUrl
+        val isSeries = pageUrl.contains("/shows/")
+        Log.d(TAG, "Fuente ${source.label}: serie=$isSeries $pageUrl")
+        if (isSeries) {
+            // En series se muestra la ficha para elegir temporada y episodio.
+            revealWebPlayer()
+            capturePlutoMedia = false
+        } else {
+            capturePlutoMedia = true
+        }
         loadPage(pageUrl, referer = "https://${source.domain}/")
-        clickPlutoPlay(attempt = 0)
+        if (!isSeries) clickPlutoPlay(attempt = 0)
+    }
+
+    /** Vuelve a ocultar la ficha de Pluto cuando el vídeo ya va en ExoPlayer. */
+    private fun hideWebPlayer() {
+        runCatching {
+            val pixels = (1 * resources.displayMetrics.density).toInt()
+            val params = webView.layoutParams ?: return@runCatching
+            params.width = pixels
+            params.height = pixels
+            webView.layoutParams = params
+            webView.alpha = 0.01f
+        }
+        playerView.visibility = View.VISIBLE
+        playerTools.visibility = View.VISIBLE
     }
 
     /** Pulsa el botón de reproducir de la página hasta que aparezca el stream. */
@@ -1594,6 +1622,7 @@ class PlayerActivity : AppCompatActivity() {
                 withContext(Dispatchers.IO) { probeHeaders(url, candidates) }
             }
             if (isFinishing || isDestroyed) return@launch
+            if (webPlayerMode) hideWebPlayer()
             Log.d(TAG, "Combinación de cabeceras elegida: $name")
             chosenHeaders = headers
             loadingPanel.visibility = View.GONE
