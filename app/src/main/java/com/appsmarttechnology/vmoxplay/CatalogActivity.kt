@@ -14,8 +14,14 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.appsmarttechnology.vmoxplay.data.CatalogApi
 import com.appsmarttechnology.vmoxplay.data.SearchResult
+import com.appsmarttechnology.vmoxplay.data.catalog.HtmlSourceEngine
+import com.appsmarttechnology.vmoxplay.data.catalog.PlutoEngine
+import com.appsmarttechnology.vmoxplay.data.catalog.SourceRegistry
 import com.appsmarttechnology.vmoxplay.ui.MovieAdapter
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -82,15 +88,37 @@ class CatalogActivity : AppCompatActivity() {
         }
         lifecycleScope.launch {
             progress.visibility = View.VISIBLE
-            val results = withContext(Dispatchers.IO) {
-                runCatching { CatalogApi.search(query) }.getOrDefault(emptyList())
+            // P1 + el resto de páginas activas (v3, LAT, TIO, Pluto), cada una filtrada por tipo.
+            val results = coroutineScope {
+                val p1 = async(Dispatchers.IO) {
+                    runCatching { CatalogApi.search(query) }.getOrDefault(emptyList())
+                }
+                val others = SourceRegistry.searchable
+                    .filter { it.id != SourceRegistry.PELISPLUS.id }
+                    .map { source ->
+                        async(Dispatchers.IO) {
+                            runCatching {
+                                if (source.id == SourceRegistry.PLUTO.id) {
+                                    PlutoEngine.search(source, query)
+                                } else {
+                                    HtmlSourceEngine.search(source, query)
+                                }
+                            }.getOrDefault(emptyList())
+                        }
+                    }
+                p1.await() + others.awaitAll().flatten()
             }
             progress.visibility = View.GONE
             nextPage = null
             loaded.clear()
             val expected = normalizeKind(kind)
-            val matches = results.filter { normalizeKind(it.kind) == expected }
-            android.util.Log.d("VMOXCat", "buscar «$query» en $kind: ${results.size} resultados, ${matches.size} coinciden")
+            val matches = results
+                .filter { normalizeKind(it.kind) == expected }
+                .distinctBy { it.title.lowercase() + "|" + it.pageUrl }
+            android.util.Log.d(
+                "VMOXCat",
+                "buscar «$query» en $kind: ${results.size} resultados, ${matches.size} coinciden (todas las páginas)"
+            )
             loaded += matches
             selectedGenre = null
             refreshChips()
