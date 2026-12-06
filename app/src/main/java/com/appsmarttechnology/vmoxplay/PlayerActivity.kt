@@ -151,6 +151,7 @@ class PlayerActivity : AppCompatActivity() {
     private var animeEpisodes: List<Pair<String, String>> = emptyList()
     private var animeIndex = 0
     private var animeAttempts = 0
+    private var skipEpisodePicker = false
     private var plutoSeasonIndex = 0
     private var plutoDialogShown = false
     private var plutoAllowSeasons = true
@@ -236,6 +237,7 @@ class PlayerActivity : AppCompatActivity() {
         pageUrl = intent.getStringExtra(EXTRA_PAGE_URL).orEmpty()
         providedPlayerUrl = intent.getStringExtra(EXTRA_PLAYER_URL)?.takeIf { it.isNotBlank() }
         sourceId = intent.getStringExtra(EXTRA_SOURCE_ID)?.takeIf { it.isNotBlank() }
+        skipEpisodePicker = intent.getBooleanExtra("skipEpisodePicker", false)
         if (pageUrl.isBlank()) {
             finish()
             return
@@ -1606,6 +1608,14 @@ class PlayerActivity : AppCompatActivity() {
 
     /** Animes (LAT/TIO): lee los episodios de la ficha y encadena el player nativo. */
     private fun loadAnimeSource(source: Source) {
+        if (skipEpisodePicker) {
+            // Ya viene el episodio concreto desde la ficha.
+            lastLoadedUrl = pageUrl
+            loadPage(pageUrl, referer = "https://${source.domain}/")
+            scheduleProbes()
+            pressPlayRepeatedly(attempts = 8)
+            return
+        }
         Log.d(TAG, "Anime ${source.label}: ${pageUrl}")
         txtLoadingDetail.text = getString(R.string.loading_checking_source)
         loadPage(pageUrl, referer = "https://${source.domain}/")

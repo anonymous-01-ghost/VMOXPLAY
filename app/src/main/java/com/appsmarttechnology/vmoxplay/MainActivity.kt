@@ -608,7 +608,17 @@ class MainActivity : AppCompatActivity() {
         val sourceId = result.sourceId
         val source = SourceRegistry.byId(sourceId)
         if (source != null && source.kind == SourceKind.HTML) {
-            // Páginas nuevas: de momento se va directo al reproductor nativo.
+            // Animes (LAT/TIO): misma ficha que P1, con temporadas y episodios.
+            if (source.id == "lat" || source.id == "tio") {
+                val detail = Intent(this, DetailActivity::class.java)
+                    .putExtra(DetailActivity.EXTRA_PAGE_URL, result.pageUrl)
+                    .putExtra(DetailActivity.EXTRA_TITLE, result.title)
+                    .putExtra(DetailActivity.EXTRA_POSTER, result.posterUrl.orEmpty())
+                    .putExtra(DetailActivity.EXTRA_SOURCE_ID, source.id)
+                startActivity(detail)
+                return
+            }
+            // Otras páginas HTML: directo al reproductor nativo.
             val intent = Intent(this, PlayerActivity::class.java)
                 .putExtra(PlayerActivity.EXTRA_PAGE_URL, result.pageUrl)
                 .putExtra(PlayerActivity.EXTRA_TITLE, result.title)

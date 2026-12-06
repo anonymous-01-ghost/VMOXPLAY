@@ -19,6 +19,8 @@ import androidx.lifecycle.lifecycleScope
 import coil.load
 import com.appsmarttechnology.vmoxplay.data.CastMember
 import com.appsmarttechnology.vmoxplay.data.CatalogApi
+import com.appsmarttechnology.vmoxplay.data.catalog.HtmlDetailLoader
+import com.appsmarttechnology.vmoxplay.data.catalog.Source
 import com.appsmarttechnology.vmoxplay.data.EpisodeItem
 import com.appsmarttechnology.vmoxplay.data.FavoriteEntry
 import com.appsmarttechnology.vmoxplay.data.FavoritesStore
@@ -43,6 +45,7 @@ class DetailActivity : AppCompatActivity() {
         const val EXTRA_PAGE_URL = "com.appsmarttechnology.vmoxplay.DETAIL_PAGE_URL"
         const val EXTRA_TITLE = "com.appsmarttechnology.vmoxplay.DETAIL_TITLE"
         const val EXTRA_POSTER = "com.appsmarttechnology.vmoxplay.DETAIL_POSTER"
+        const val EXTRA_SOURCE_ID = "com.appsmarttechnology.vmoxplay.DETAIL_SOURCE_ID"
     }
 
     private lateinit var historyStore: HistoryStore
@@ -68,6 +71,8 @@ class DetailActivity : AppCompatActivity() {
     private var details: TitleDetails? = null
     private var selectedSeason: Int = 1
     private val episodesCache = HashMap<Int, List<EpisodeItem>>()
+    private var sourceId: String? = null
+    private var genericEpisodes: List<EpisodeItem> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -76,6 +81,7 @@ class DetailActivity : AppCompatActivity() {
         favoritesStore = FavoritesStore(this)
 
         pageUrl = intent.getStringExtra(EXTRA_PAGE_URL).orEmpty()
+        sourceId = intent.getStringExtra(EXTRA_SOURCE_ID)
         if (pageUrl.isBlank()) {
             finish()
             return
@@ -112,6 +118,11 @@ class DetailActivity : AppCompatActivity() {
     }
 
     private fun loadDetails() {
+        val source = com.appsmarttechnology.vmoxplay.data.catalog.SourceRegistry.byId(sourceId)
+        if (source != null && source.domain != "pelisplustv.online") {
+            bindGeneric(source)
+            return
+        }
         detailProgress.isVisible = true
         txtDetailError.isVisible = false
         lifecycleScope.launch {
@@ -126,6 +137,23 @@ class DetailActivity : AppCompatActivity() {
             }
             details = loaded
             bind(loaded)
+        }
+    }
+
+    /** Ficha genérica (anime HTML): mismos componentes que la ficha de P1. */
+    private fun bindGeneric(source: Source) {
+        lifecycleScope.launch {
+            val data = withContext(Dispatchers.IO) {
+                runCatching { HtmlDetailLoader.load(source, pageUrl) }.getOrNull()
+            }
+            if (data == null) {
+                finish()
+                return@launch
+            }
+            genericEpisodes = data.episodes
+            bind(data.details)
+            buildSeasons(data.details)
+            renderEpisodes(data.episodes)
         }
     }
 
@@ -291,6 +319,10 @@ class DetailActivity : AppCompatActivity() {
     }
 
     private fun loadEpisodes() {
+        if (genericEpisodes.isNotEmpty()) {
+            renderEpisodes(genericEpisodes)
+            return
+        }
         val data = details ?: return
         val itemId = data.episodeItemId ?: return
         val season = selectedSeason
@@ -391,8 +423,16 @@ class DetailActivity : AppCompatActivity() {
         historyKey: String,
         next: EpisodeItem?
     ) {
+        val source = com.appsmarttechnology.vmoxplay.data.catalog.SourceRegistry.byId(sourceId)
+        val effectivePageUrl = when {
+            source != null && source.domain != "pelisplustv.online" &&
+                !episode?.playerUrl.isNullOrBlank() -> episode.playerUrl.orEmpty()
+            else -> pageUrl
+        }
         val intent = Intent(this, PlayerActivity::class.java)
-            .putExtra(PlayerActivity.EXTRA_PAGE_URL, pageUrl)
+            .putExtra(PlayerActivity.EXTRA_PAGE_URL, effectivePageUrl)
+            .putExtra(PlayerActivity.EXTRA_SOURCE_ID, sourceId.orEmpty())
+            .putExtra("skipEpisodePicker", source != null && effectivePageUrl.contains("/ver/"))
             .putExtra(PlayerActivity.EXTRA_HISTORY_KEY, historyKey)
             .putExtra(PlayerActivity.EXTRA_TITLE, title)
             .putExtra(PlayerActivity.EXTRA_SUBTITLE, episode?.label.orEmpty())
