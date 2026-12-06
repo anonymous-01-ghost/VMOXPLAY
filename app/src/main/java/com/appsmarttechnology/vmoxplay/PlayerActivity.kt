@@ -1498,6 +1498,13 @@ class PlayerActivity : AppCompatActivity() {
         errorPanel.visibility = View.GONE
     }
 
+    /** Cierra avisos (consentimiento, "descargar app") sin arrancar nada más. */
+    private fun dismissObstaclesRepeatedly(attempts: Int) {
+        if (attempts <= 0 || isFinishing || isDestroyed) return
+        runCatching { webView.evaluateJavascript(DISMISS_JS, null) }
+        handler.postDelayed({ dismissObstaclesRepeatedly(attempts - 1) }, 2_000)
+    }
+
     private fun pressPlayRepeatedly(attempts: Int) {
         if (videoFound || attempts <= 0 || isFinishing || isDestroyed) return
         runCatching {
@@ -1776,6 +1783,21 @@ class PlayerActivity : AppCompatActivity() {
 
     companion object {
         /** Intenta arrancar el reproductor de la página (Pluto TV y similares). */
+        /** Solo cierra avisos de la página; no pulsa play. */
+        private const val DISMISS_JS = """
+            (function(){
+              try{
+                var txt=function(el){return ((el.textContent||el.innerText||'')+'').replace(/\s+/g,' ').trim().toLowerCase();};
+                var all=document.querySelectorAll('button,a,div[role="button"]');
+                for(var i=0;i<all.length;i++){
+                  var t=txt(all[i]);
+                  if(t.indexOf('seguir en sitio')>=0||t.indexOf('seguir en el sitio')>=0||t.indexOf('continuar en la web')>=0||t.indexOf('stay on')>=0||t.indexOf('continue on web')>=0||t==='aceptar'||t==='acepto'||t==='entendido'||t==='accept all'){all[i].click();return 'ok';}
+                }
+                return 'none';
+              }catch(e){return 'err';}
+            })()
+        """
+
         private const val CLICK_PLAY_JS = """
             (function(){
               try{
