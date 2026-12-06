@@ -80,7 +80,12 @@ object CatalogApi {
             if (relative.isBlank()) continue
 
             val pageUrl = if (relative.startsWith("http")) relative else SourceConfig.BASE_URL + relative
-            val kind = if (item.optString("kind") == "movie") "Película" else "Serie"
+            val rawKind = item.optString("kind")
+        val kind = when (rawKind) {
+            "movie" -> "Película"
+            "anime" -> "Anime"
+            else -> "Serie"
+        }
             val year = item.optInt("year", 0).takeIf { it > 0 }?.toString()
             val poster = imageUrl(item.optString("poster_path"), "w342")
 
@@ -101,6 +106,7 @@ object CatalogApi {
     fun details(pageUrl: String): TitleDetails? {
         val kind = when {
             pageUrl.contains("/serie/") -> "serie"
+            pageUrl.contains("/anime/") -> "anime"
             pageUrl.contains("/pelicula/") -> "movie"
             else -> return null
         }
@@ -162,7 +168,7 @@ object CatalogApi {
 
         return TitleDetails(
             key = pageUrl,
-            kind = kind,
+            kind = if (kind == "anime") "serie" else kind,
             title = title,
             overview = item.optString("overview").ifBlank { null },
             year = item.optInt("year", 0).takeIf { it > 0 }?.toString(),

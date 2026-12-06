@@ -21,6 +21,7 @@ import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.appsmarttechnology.vmoxplay.data.CatalogApi
+import com.appsmarttechnology.vmoxplay.data.CatalogPage
 import com.appsmarttechnology.vmoxplay.data.DomSearchEngine
 import com.appsmarttechnology.vmoxplay.data.DownloadStore
 import com.appsmarttechnology.vmoxplay.data.FavoritesStore
@@ -327,7 +328,20 @@ class MainActivity : AppCompatActivity() {
 
         loadJob = lifecycleScope.launch {
             val result = withContext(Dispatchers.IO) {
-                runCatching { CatalogApi.list(kind, page) }.getOrNull()
+                runCatching {
+                    if (kind == "serie") {
+                        // La pestaña Series incluye series y también animes.
+                        val series = CatalogApi.list("serie", page)
+                        val anime = CatalogApi.list("anime", page)
+                        CatalogPage(
+                            series.items + anime.items,
+                            series.nextPage,
+                            series.totalPages
+                        )
+                    } else {
+                        CatalogApi.list(kind, page)
+                    }
+                }.getOrNull()
             }
             isLoading = false
             progressSearch.isVisible = false
@@ -422,7 +436,7 @@ class MainActivity : AppCompatActivity() {
             // 1) Catálogo local: instantáneo y de todas las fuentes indexadas.
             val local = withContext(Dispatchers.IO) {
                 runCatching { catalogDb.search(raw, 150) }.getOrDefault(emptyList())
-            }.filter { it.kind == wanted }
+            }.filter { matchesTab(it.kind, wanted) }
 
             var combined = local
             var usedLive = false
@@ -461,7 +475,7 @@ class MainActivity : AppCompatActivity() {
                             sourceId = SourceRegistry.PELISPLUS.id,
                             title = it.title,
                             year = it.year,
-                            kind = if (it.kind == "Serie") "serie" else "movie",
+                            kind = if (it.kind == "Serie" || it.kind == "Anime") "serie" else "movie",
                             url = it.pageUrl,
                             poster = it.posterUrl
                         )
@@ -473,7 +487,7 @@ class MainActivity : AppCompatActivity() {
                 combined = local + tagged.filter { seen.add(it.pageUrl) }
             }
 
-            val filtered = combined.filter { it.kind == wanted }
+            val filtered = combined.filter { matchesTab(it.kind, wanted) }
 
             progressSearch.isVisible = false
             adapter.submit(filtered)
@@ -518,14 +532,14 @@ class MainActivity : AppCompatActivity() {
                     async {
                         runCatching { HtmlSourceEngine.search(source, query) }
                             .getOrDefault(emptyList())
-                            .filter { it.kind == wanted }
+                            .filter { matchesTab(it.kind, wanted) }
                     }
                 }
                 val plutoJobs = plutoSources.map { source ->
                     async {
                         runCatching { PlutoEngine.search(source, query) }
                             .getOrDefault(emptyList())
-                            .filter { it.kind == wanted }
+                            .filter { matchesTab(it.kind, wanted) }
                     }
                 }
                 (htmlJobs + plutoJobs).awaitAll().flatten()
@@ -552,7 +566,7 @@ class MainActivity : AppCompatActivity() {
 
                 val results = runCatching { engine.search(source, query) }
                     .getOrDefault(emptyList())
-                    .filter { it.kind == wanted }
+                    .filter { matchesTab(it.kind, wanted) }
 
                 android.util.Log.d("VMOXWeb", "${source.label}: ${results.size} resultados")
 
@@ -578,13 +592,17 @@ class MainActivity : AppCompatActivity() {
                     sourceId = it.sourceId ?: SourceRegistry.PELISPLUS.id,
                     title = it.title,
                     year = it.year,
-                    kind = if (it.kind == "Serie") "serie" else "movie",
+                    kind = if (it.kind == "Serie" || it.kind == "Anime") "serie" else "movie",
                     url = it.pageUrl,
                     poster = it.posterUrl
                 )
             })
         }
     }
+
+    /** En la pestaña Series se incluyen también los animes. */
+    private fun matchesTab(kind: String, wanted: String): Boolean =
+        kind == wanted || (wanted == "Serie" && kind == "Anime")
 
     private fun openDetail(result: SearchResult) {
         val sourceId = result.sourceId
