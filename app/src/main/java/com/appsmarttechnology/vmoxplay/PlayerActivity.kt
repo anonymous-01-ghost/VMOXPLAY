@@ -104,7 +104,6 @@ class PlayerActivity : AppCompatActivity() {
     private lateinit var relatedProgress: View
     private lateinit var relatedContainer: LinearLayout
     private lateinit var txtRelatedTitle: TextView
-    private var btnMore: TextView? = null
     private lateinit var webView: WebView
     private lateinit var loadingPanel: LinearLayout
     private lateinit var errorPanel: LinearLayout
@@ -321,18 +320,13 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun setupTools() {
         btnSpeed.text = speedLabel(speed)
-
-        // Las opciones avanzadas se agrupan en ⋮, insertado justo antes del
-        // botón de ajustes nativo de Media3.
-        installMoreButton()
-        btnPip.isVisible = packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+        installControllerActions()
+        installPipButton()
         txtNotice.setOnClickListener { cancelNextEpisode() }
         setupSkipGestures()
     }
 
-    private fun installMoreButton() {
-        if (btnMore != null) return
-
+    private fun installControllerActions() {
         val settingsId = resources.getIdentifier("exo_settings", "id", packageName)
             .takeIf { it != 0 }
             ?: resources.getIdentifier("exo_settings", "id", "androidx.media3.ui")
@@ -343,30 +337,28 @@ class PlayerActivity : AppCompatActivity() {
             null
         }
 
-        // El engranaje abre el panel propio con Calidad, Audio y Velocidad.
+        // El engranaje abre Calidad, Audio y Velocidad.
         settingsButton?.setOnClickListener { showSettingsMenu(it) }
 
-        val more = TextView(this).apply {
-            text = "⋮"
-            textSize = 25f
-            gravity = Gravity.CENTER
-            setTextColor(ContextCompat.getColor(this@PlayerActivity, R.color.text_primary))
-            contentDescription = "Más opciones del reproductor"
-            isClickable = true
-            isFocusable = true
-            setBackgroundResource(android.R.drawable.list_selector_background)
-            setOnClickListener { showMoreMenu(this) }
-        }
+        val downloadParent = btnDownload.parent as? ViewGroup
+        downloadParent?.removeView(btnDownload)
+        btnDownload.text = "↓"
+        btnDownload.textSize = 22f
+        btnDownload.gravity = Gravity.CENTER
+        btnDownload.contentDescription = "Descargar"
+        btnDownload.setTextColor(ContextCompat.getColor(this, R.color.text_primary))
+        btnDownload.isClickable = true
+        btnDownload.isFocusable = true
+        btnDownload.setBackgroundResource(android.R.drawable.list_selector_background)
+        btnDownload.setOnClickListener { downloadCurrent() }
 
         val parent = settingsButton?.parent as? ViewGroup
         if (parent != null) {
-            val index = parent.indexOfChild(settingsButton).coerceAtLeast(0)
+            val settingsIndex = parent.indexOfChild(settingsButton).coerceAtLeast(0)
             val params = settingsButton.layoutParams?.let { ViewGroup.LayoutParams(it) }
                 ?: ViewGroup.LayoutParams(dp(48), dp(48))
-            parent.addView(more, index, params)
+            parent.addView(btnDownload, settingsIndex, params)
 
-            // Subtítulos y pantalla completa quedan como accesos directos
-            // inmediatamente a la izquierda de ⋮.
             fun controllerButton(label: String, description: String, onClick: (View) -> Unit) =
                 TextView(this).apply {
                     text = label
@@ -387,24 +379,41 @@ class PlayerActivity : AppCompatActivity() {
             val fullscreenButton = controllerButton("⛶", "Pantalla completa") {
                 toggleFullscreen()
             }
-            val moreIndex = parent.indexOfChild(more).coerceAtLeast(0)
-            parent.addView(subtitlesButton, moreIndex)
-            parent.addView(fullscreenButton, moreIndex + 1)
+            val downloadIndex = parent.indexOfChild(btnDownload).coerceAtLeast(0)
+            parent.addView(subtitlesButton, downloadIndex)
+            parent.addView(fullscreenButton, downloadIndex + 1)
             btnSubs = subtitlesButton
             btnFullscreen = fullscreenButton
         } else {
-            // Compatibilidad visual si una versión de Media3 no expone exo_settings.
-            val params = FrameLayout.LayoutParams(
-                dp(44),
-                dp(44),
-                Gravity.BOTTOM or Gravity.END
-            ).apply {
+            // Si Media3 no expone el engranaje, mantener Descargar sobre el vídeo.
+            val params = FrameLayout.LayoutParams(dp(44), dp(44), Gravity.BOTTOM or Gravity.END).apply {
                 marginEnd = dp(12)
                 bottomMargin = dp(54)
             }
-            playerContainer.addView(more, params)
+            playerContainer.addView(btnDownload, params)
         }
-        btnMore = more
+    }
+
+    private fun installPipButton() {
+        val supported = packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+        (btnPip.parent as? ViewGroup)?.removeView(btnPip)
+        btnPip.text = "▣"
+        btnPip.textSize = 20f
+        btnPip.gravity = Gravity.CENTER
+        btnPip.contentDescription = "Ventana flotante"
+        btnPip.setTextColor(ContextCompat.getColor(this, R.color.text_primary))
+        btnPip.setBackgroundResource(android.R.drawable.list_selector_background)
+        btnPip.isClickable = true
+        btnPip.isFocusable = true
+        btnPip.setOnClickListener { enterPip() }
+        btnPip.isVisible = supported
+        if (supported) {
+            val params = FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP or Gravity.END).apply {
+                topMargin = dp(10)
+                marginEnd = dp(10)
+            }
+            playerContainer.addView(btnPip, params)
+        }
     }
 
     private fun showSettingsMenu(anchor: View) {
@@ -417,24 +426,6 @@ class PlayerActivity : AppCompatActivity() {
                 1 -> showQualityMenu(anchor)
                 2 -> showAudioMenu(anchor)
                 3 -> showSpeedMenu(anchor)
-            }
-            true
-        }
-        popup.show()
-    }
-
-    private fun showMoreMenu(anchor: View) {
-        val popup = PopupMenu(this, anchor)
-        popup.menu.add(Menu.NONE, 1, 0, "Calidad")
-        popup.menu.add(Menu.NONE, 4, 1, "Descargar")
-        if (packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
-            popup.menu.add(Menu.NONE, 5, 2, "Ventana flotante")
-        }
-        popup.setOnMenuItemClickListener { item ->
-            when (item.itemId) {
-                1 -> showQualityMenu(anchor)
-                4 -> downloadCurrent()
-                5 -> enterPip()
             }
             true
         }
