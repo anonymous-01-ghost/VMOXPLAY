@@ -264,7 +264,7 @@
         </ScrollView>
     </LinearLayout>
 
-    <!-- Herramientas conservadas como referencias internas; se abren desde el botón ⋮ junto a Ajustes. -->
+    <!-- Referencias internas de controles; Descargar y Ventana flotante se reubican sobre el reproductor. -->
     <HorizontalScrollView
         android:id="@+id/playerTools"
         android:layout_width="1dp"
