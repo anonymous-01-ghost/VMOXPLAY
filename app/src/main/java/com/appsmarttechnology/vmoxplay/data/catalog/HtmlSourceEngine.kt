@@ -89,7 +89,7 @@ object HtmlSourceEngine {
                 // "recomendados" que aparecen antes que los resultados reales.
                 if (query != null && !matchesQuery(title, query)) continue
 
-                val isAnime = path.contains("/anime/")
+                val isAnime = path.contains("/anime/") ||source.id == "tio"
                 val isSeries = isAnime || path.contains("serie")
                 results += SearchResult(
                     title = title,

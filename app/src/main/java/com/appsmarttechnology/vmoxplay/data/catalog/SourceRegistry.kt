@@ -57,6 +57,18 @@ object SourceRegistry {
         verified = true
     )
 
+    /** TioAnime: anime subtitulado (español). Búsqueda por directorio. */
+    val TIOANIME = Source(
+        id = "tio",
+        label = "TIO",
+        name = "TioAnime",
+        domain = "tioanime.com",
+        kind = SourceKind.HTML,
+        searchPath = "/directorio?q=",
+        detailPaths = listOf("/ver/"),
+        verified = true
+    )
+
     /** Pluto TV (servicio oficial gratuito): búsqueda por HTML y player en WebView. */
     val PLUTO = Source(
         id = "ptv",
@@ -107,7 +119,7 @@ object SourceRegistry {
     )
 
     /** Fuentes activas. */
-    val all: List<Source> = listOf(PELISPLUS) + HTML_SOURCES + listOf(LATANIME, PLUTO) + PENDING_SOURCES
+    val all: List<Source> = listOf(PELISPLUS) + HTML_SOURCES + listOf(LATANIME, TIOANIME, PLUTO) + PENDING_SOURCES
 
     /** Páginas que de verdad se consultan al buscar (verificadas). */
     val searchable: List<Source> = all.filter { it.enabled && it.verified }
