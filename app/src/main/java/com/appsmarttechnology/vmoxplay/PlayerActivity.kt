@@ -266,7 +266,7 @@ class PlayerActivity : AppCompatActivity() {
         btnPip = findViewById(R.id.btnPip)
 
         txtPlayerTitle.text = pageTitle.ifBlank { "VMOX PLAY" }
-        txtPlayerSubtitle.text = subtitle.ifBlank { "Reproductor" }
+        txtPlayerSubtitle.visibility = View.GONE
         txtInfoTitle.text = pageTitle.ifBlank { "VMOX PLAY" }
         txtInfoSubtitle.text = subtitle.ifBlank { "Reproducción en VMOX PLAY" }
         btnPlayerBack.setOnClickListener { if (isFullscreen) toggleFullscreen() else finish() }
