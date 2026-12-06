@@ -396,7 +396,6 @@ class PlayerActivity : AppCompatActivity() {
 
     private fun installPipButton() {
         val supported = packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
-        (btnPip.parent as? ViewGroup)?.removeView(btnPip)
         btnPip.text = "▣"
         btnPip.textSize = 20f
         btnPip.gravity = Gravity.CENTER
@@ -407,13 +406,7 @@ class PlayerActivity : AppCompatActivity() {
         btnPip.isFocusable = true
         btnPip.setOnClickListener { enterPip() }
         btnPip.isVisible = supported
-        if (supported) {
-            val params = FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP or Gravity.END).apply {
-                topMargin = dp(10)
-                marginEnd = dp(10)
-            }
-            playerContainer.addView(btnPip, params)
-        }
+        // El botón permanece en el encabezado, ocupando el antiguo espacio de VMOX.
     }
 
     private fun showSettingsMenu(anchor: View) {
@@ -663,7 +656,6 @@ class PlayerActivity : AppCompatActivity() {
                 )
             )
             playerTopBar.visibility = View.GONE
-            btnPip.visibility = View.GONE
             containerParams.height = 0
             if (containerParams is android.widget.LinearLayout.LayoutParams) {
                 containerParams.weight = 1f
@@ -686,7 +678,6 @@ class PlayerActivity : AppCompatActivity() {
                 ).apply { bottomMargin = dp(10) }
             )
             playerTopBar.visibility = View.VISIBLE
-            btnPip.visibility = if (packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) View.VISIBLE else View.GONE
             containerParams.height = dp(220)
             if (containerParams is android.widget.LinearLayout.LayoutParams) {
                 containerParams.weight = 0f
