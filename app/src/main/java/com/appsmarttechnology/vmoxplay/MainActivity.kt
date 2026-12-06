@@ -34,6 +34,7 @@ import com.appsmarttechnology.vmoxplay.data.catalog.CatalogIndexer
 import com.appsmarttechnology.vmoxplay.data.catalog.HtmlSourceEngine
 import com.appsmarttechnology.vmoxplay.data.catalog.IndexedTitle
 import com.appsmarttechnology.vmoxplay.data.catalog.PlutoEngine
+import com.appsmarttechnology.vmoxplay.data.catalog.Source
 import com.appsmarttechnology.vmoxplay.data.catalog.SourceKind
 import com.appsmarttechnology.vmoxplay.data.catalog.SourceRegistry
 import com.appsmarttechnology.vmoxplay.data.catalog.WebSourceEngine
@@ -527,23 +528,46 @@ class MainActivity : AppCompatActivity() {
         val plutoSources = extra.filter { it.id == SourceRegistry.PLUTO.id }
         if (htmlSources.isNotEmpty() || plutoSources.isNotEmpty()) {
             txtStatus.text = "Buscando en otras páginas…"
-            val found = coroutineScope {
-                val htmlJobs = htmlSources.map { source ->
+            // Se guarda el resultado por fuente para reintentar con WebView las que
+            // respondan vacío (algunas webs bloquean la petición directa).
+            val perSource = LinkedHashMap<Source, List<SearchResult>>()
+            val rawCounts = LinkedHashMap<Source, Int>()
+            coroutineScope {
+                val jobs = htmlSources.map { source ->
                     async {
-                        runCatching { HtmlSourceEngine.search(source, query) }
+                        val raw = runCatching { HtmlSourceEngine.search(source, query) }
                             .getOrDefault(emptyList())
-                            .filter { matchesTab(it.kind, wanted) }
+                        rawCounts[source] = raw.size
+                        perSource[source] = raw.filter { matchesTab(it.kind, wanted) }
                     }
                 }
                 val plutoJobs = plutoSources.map { source ->
                     async {
-                        runCatching { PlutoEngine.search(source, query) }
+                        val results = runCatching { PlutoEngine.search(source, query) }
                             .getOrDefault(emptyList())
                             .filter { matchesTab(it.kind, wanted) }
+                        perSource[source] = results
                     }
                 }
-                (htmlJobs + plutoJobs).awaitAll().flatten()
+                (jobs + plutoJobs).awaitAll()
             }
+            val found = ArrayList<SearchResult>()
+            perSource.forEach { (_, results) -> found += results }
+
+            // Respaldo por WebView para las fuentes que no devolvieron nada.
+            val failed = htmlSources.filter { (rawCounts[it] ?: 0) == 0 }
+            if (failed.isNotEmpty()) {
+                val engine = WebSourceEngine(searchWebView)
+                for (source in failed) {
+                    txtStatus.text = "Buscando en ${source.label}…"
+                    val results = runCatching { engine.search(source, query) }
+                        .getOrDefault(emptyList())
+                        .filter { matchesTab(it.kind, wanted) }
+                    android.util.Log.d("VMOXHtml", "${source.label} (WebView): ${results.size}")
+                    if (results.isNotEmpty()) found += results
+                }
+            }
+
             android.util.Log.d(
                 "VMOXHtml",
                 "HTML: ${found.size} resultados de ${htmlSources.size} páginas"

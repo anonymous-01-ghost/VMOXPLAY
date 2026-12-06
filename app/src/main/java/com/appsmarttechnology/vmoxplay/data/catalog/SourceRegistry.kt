@@ -97,7 +97,7 @@ object SourceRegistry {
             "v2", "v2", "Cuevana3", "icuevana3.org", SourceKind.HTML,
             searchPath = "/?s=",
             detailPaths = listOf("/peliculas/", "/series/"),
-            verified = true
+            verified = false
         ),
         Source(
             "v3", "v3", "Cuevana3V", "cuevana3v.pro", SourceKind.HTML,
