@@ -293,8 +293,45 @@ class CatalogActivity : AppCompatActivity() {
         genreHasMore = true
         doramaPage = 1
         doramaHasMore = true
-        if (kind != "dorama") loadGenreNext()
-        loadM2Genre(slug)
+        if (kind == "dorama") {
+            loadM2Genre(slug)
+        } else {
+            loadGenreCombined(slug)
+        }
+    }
+
+    /** Primera página de un género: P1 y M2 intercalados según el orden de cada fuente. */
+    private fun loadGenreCombined(slug: String) {
+        val m2Genre = M2_GENRE_MAP[slug] ?: slug.trim().lowercase()
+        progress.visibility = View.VISIBLE
+        lifecycleScope.launch {
+            val p1Page = withContext(Dispatchers.IO) {
+                runCatching { CatalogApi.byGenre(slug, 1) }.getOrNull()
+            }
+            val p1Items = p1Page?.items?.filter { kindMatches(it.kind, kind) }.orEmpty()
+            genrePage = 2
+            genreHasMore = p1Page?.nextPage != null
+            val m2 = ArrayList<SearchResult>()
+            var page = 1
+            while (m2.size < 40 && page <= 8) {
+                val items = withContext(Dispatchers.IO) {
+                    runCatching { M2BoxClient.category(m2Category(kind), page) }.getOrDefault(emptyList())
+                }
+                if (items.isEmpty()) break
+                m2 += items.filter { it.genreSlugs.contains(m2Genre) }
+                page += 1
+            }
+            val m2Items = if (kind == "movie" || kind == "serie") {
+                m2.filter { !it.genreSlugs.contains("anime") && !ANIME_TITLE.containsMatchIn(it.title) }
+            } else {
+                m2
+            }
+            loaded.clear()
+            loaded += interleave(p1Items, m2Items)
+            adapter.submit(loaded)
+            progress.visibility = View.GONE
+            android.util.Log.d("VMOXCat", "género $slug: P1=${p1Items.size} M2=${m2Items.size}")
+        }
     }
 
     /** Filtra la categoría de M2Box por género (sus géneros vienen en inglés). */
@@ -394,12 +431,29 @@ class CatalogActivity : AppCompatActivity() {
             loading = false
             progress.visibility = View.GONE
             val p1Items = catalogPage?.items?.filter { kindMatches(it.kind, kind) }.orEmpty()
-            val m2Filtered = m2Items.filter { kindMatches(it.kind, kind) }
-            loaded += p1Items + m2Filtered
+            val m2Filtered = m2Items
+                .filter { kindMatches(it.kind, kind) }
+                .filter {
+                    kind != "movie" && kind != "serie" ||
+                        (!it.genreSlugs.contains("anime") && !ANIME_TITLE.containsMatchIn(it.title))
+                }
+            loaded += interleave(p1Items, m2Filtered)
             adapter.submit(loaded)
             nextPage = catalogPage?.nextPage
                 ?: if (m2Items.isNotEmpty() && page < 30) page + 1 else null
         }
+    }
+
+    /** Mezcla dos listas respetando el orden interno de cada fuente. */
+    private fun <T> interleave(first: List<T>, second: List<T>): List<T> {
+        val out = ArrayList<T>(first.size + second.size)
+        var i = 0
+        var j = 0
+        while (i < first.size || j < second.size) {
+            if (i < first.size) out += first[i++]
+            if (j < second.size) out += second[j++]
+        }
+        return out
     }
 
     /** Categoría de M2Box equivalente a cada sección. */
