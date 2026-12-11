@@ -227,7 +227,12 @@ class CatalogActivity : AppCompatActivity() {
     }
 
     private fun loadGenres() {
-        if (kind == "dorama") return
+        if (kind == "dorama") {
+            chipsData.clear()
+            chipsData.addAll(DORAMA_GENRES.map { it.second to it.first })
+            refreshChips()
+            return
+        }
         lifecycleScope.launch {
             val genres = withContext(Dispatchers.IO) {
                 runCatching { CatalogApi.genres(kind) }.getOrDefault(emptyList())
@@ -280,13 +285,37 @@ class CatalogActivity : AppCompatActivity() {
             loadNext()
             return
         }
-        // Se usa la taxonomía de género real de la API (con sus propias páginas).
+        // P1 usa su taxonomía real; M2 se filtra por los géneros que trae cada ficha.
         loaded.clear()
         adapter.submit(emptyList())
         nextPage = null
         genrePage = 1
         genreHasMore = true
-        loadGenreNext()
+        doramaPage = 1
+        doramaHasMore = true
+        if (kind != "dorama") loadGenreNext()
+        loadM2Genre(slug)
+    }
+
+    /** Filtra la categoría de M2Box por género (sus géneros vienen en inglés). */
+    private fun loadM2Genre(slug: String) {
+        val m2Genre = M2_GENRE_MAP[slug] ?: slug.trim().lowercase()
+        lifecycleScope.launch {
+            val collected = ArrayList<SearchResult>()
+            var page = 1
+            while (collected.size < 40 && page <= 8) {
+                val items = withContext(Dispatchers.IO) {
+                    runCatching { M2BoxClient.category(m2Category(kind), page) }
+                        .getOrDefault(emptyList())
+                }
+                if (items.isEmpty()) break
+                collected += items.filter { it.genreSlugs.contains(m2Genre) }
+                page += 1
+            }
+            android.util.Log.d("VMOXCat", "M2 género $slug($m2Genre): ${collected.size}")
+            loaded += collected
+            adapter.submit(loaded)
+        }
     }
 
     /** Carga la siguiente página del género elegido (taxonomía real de P1). */
@@ -369,6 +398,7 @@ class CatalogActivity : AppCompatActivity() {
     private fun m2Category(section: String): String = when (section) {
         "movie" -> "movies"
         "anime" -> "animation"
+        "dorama" -> "k-drama"
         else -> "tv-series"
     }
 
@@ -390,6 +420,24 @@ class CatalogActivity : AppCompatActivity() {
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     companion object {
+        /** Géneros de las fichas M2 (inglés) y su equivalente en los chips de P1 (español). */
+        private val M2_GENRE_MAP = mapOf(
+            "accion" to "action", "drama" to "drama", "comedia" to "comedy",
+            "suspense" to "thriller", "terror" to "horror", "romance" to "romance",
+            "crimen" to "crime", "misterio" to "mystery", "fantasia" to "fantasy",
+            "aventura" to "adventure", "familia" to "family", "guerra" to "war",
+            "belica" to "war", "western" to "western", "animacion" to "animation",
+            "documental" to "documentary", "historia" to "history", "musica" to "music",
+            "ciencia-ficcion" to "sci-fi"
+        )
+
+        /** Chips que se muestran en la sección Doramas (categoría k-drama de M2). */
+        private val DORAMA_GENRES = listOf(
+            "Drama" to "drama", "Romance" to "romance", "Comedia" to "comedy",
+            "Thriller" to "thriller", "Misterio" to "mystery", "Crimen" to "crime",
+            "Fantasía" to "fantasy", "Acción" to "action", "Familiar" to "family",
+            "Histórico" to "history", "Médico" to "medical", "Escolar" to "school"
+        )
         /** Franquicias de anime habituales (v3 y Pluto las sirven como "película"). */
         private val ANIME_TITLE = Regex(
             "naruto|boruto|shippuden|dragon ball|one piece|pok[eé]mon|bleach|inuyasha|" +

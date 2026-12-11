@@ -226,6 +226,9 @@ object M2BoxClient {
             posterUrl = cover?.takeIf { it.startsWith("http") },
             year = year,
             kind = forcedKind ?: kindOf(type, genre),
+            genreSlugs = genre.split(',')
+                .map { it.trim().lowercase() }
+                .filter { it.isNotBlank() },
             sourceId = "m2",
             sourceLabel = "M2"
         )
