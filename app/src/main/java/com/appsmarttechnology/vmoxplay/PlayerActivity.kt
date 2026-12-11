@@ -1086,7 +1086,18 @@ class PlayerActivity : AppCompatActivity() {
                 }
 
                 override fun onPlaybackStateChanged(playbackState: Int) {
+                    // En cuanto hay vídeo listo se quita el panel de búsqueda, sea cual
+                    // sea la fuente (P1, v3, LAT/TIO, Pluto o M2).
+                    if (playbackState == Player.STATE_READY) {
+                        loadingPanel.visibility = View.GONE
+                        errorPanel.visibility = View.GONE
+                    }
                     if (playbackState == Player.STATE_ENDED) maybeAutoplayNext()
+                }
+
+                override fun onRenderedFirstFrame() {
+                    loadingPanel.visibility = View.GONE
+                    errorPanel.visibility = View.GONE
                 }
             })
         }
