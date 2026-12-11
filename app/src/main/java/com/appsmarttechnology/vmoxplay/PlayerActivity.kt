@@ -455,6 +455,14 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     private fun loadPlayerContent() {
+        // Reproductor único para todas las fuentes: solo vídeo + controles.
+        txtInfoTitle.text = pageTitle.ifBlank { "VMOX PLAY" }
+        txtInfoSubtitle.text = subtitle.ifBlank { "Disponible en VMOX PLAY" }
+        relatedSection.isVisible = false
+        return
+    }
+
+    private fun loadPlayerContentOld() {
         txtInfoTitle.text = pageTitle.ifBlank { "VMOX PLAY" }
         txtInfoSubtitle.text = subtitle.ifBlank { "Disponible en VMOX PLAY" }
 

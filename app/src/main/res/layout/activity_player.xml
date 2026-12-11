@@ -90,7 +90,8 @@
         <FrameLayout
             android:id="@+id/playerContainer"
             android:layout_width="match_parent"
-            android:layout_height="220dp"
+            android:layout_height="0dp"
+            android:layout_weight="1"
             android:background="@color/black">
 
             <androidx.media3.ui.PlayerView
@@ -178,7 +179,8 @@
             android:id="@+id/playerInfoScroll"
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_weight="1"
+            android:layout_weight="0"
+            android:visibility="gone"
             android:fillViewport="false"
             android:overScrollMode="never"
             android:scrollbars="none">
