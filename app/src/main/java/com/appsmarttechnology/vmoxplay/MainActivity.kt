@@ -32,6 +32,7 @@ import com.appsmarttechnology.vmoxplay.data.SearchResult
 import com.appsmarttechnology.vmoxplay.data.catalog.CatalogDb
 import com.appsmarttechnology.vmoxplay.data.catalog.CatalogIndexer
 import com.appsmarttechnology.vmoxplay.data.catalog.HtmlSourceEngine
+import com.appsmarttechnology.vmoxplay.data.catalog.M2BoxClient
 import com.appsmarttechnology.vmoxplay.data.catalog.IndexedTitle
 import com.appsmarttechnology.vmoxplay.data.catalog.PlutoEngine
 import com.appsmarttechnology.vmoxplay.data.catalog.Source
@@ -530,7 +531,7 @@ class MainActivity : AppCompatActivity() {
 
         // 1) Páginas HTML (y Pluto por su API): rápidas y en paralelo.
         val htmlSources = extra.filter {
-            it.kind == SourceKind.HTML && it.id != SourceRegistry.PLUTO.id
+            it.kind == SourceKind.HTML && it.id != SourceRegistry.PLUTO.id && it.id != "m2"
         }
         val plutoSources = extra.filter { it.id == SourceRegistry.PLUTO.id }
         if (htmlSources.isNotEmpty() || plutoSources.isNotEmpty()) {
@@ -583,6 +584,21 @@ class MainActivity : AppCompatActivity() {
                 added += found.size
                 cacheTitles(found)
                 adapter.append(found)
+                txtStatus.text = "${adapter.itemCount} resultados · otras páginas incluidas"
+            }
+        }
+
+        // 1c) M2Box: API propia con token de invitado (películas, series, anime, k-dramas).
+        extra.firstOrNull { it.id == "m2" }?.let {
+            txtStatus.text = "Buscando en M2Box…"
+            val m2Results = runCatching { M2BoxClient.search(query) }
+                .getOrDefault(emptyList())
+                .filter { result -> matchesTab(result.kind, wanted) }
+            android.util.Log.d("VMOXM2", "M2: ${m2Results.size} resultados para «$query»")
+            if (m2Results.isNotEmpty()) {
+                added += m2Results.size
+                cacheTitles(m2Results)
+                adapter.append(m2Results)
                 txtStatus.text = "${adapter.itemCount} resultados · otras páginas incluidas"
             }
         }

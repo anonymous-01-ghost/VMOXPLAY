@@ -95,8 +95,16 @@ object SourceRegistry {
         )
     )
 
+    /** M2Box (MovieBox): películas, series, anime y k-dramas con API propia. */
+    val M2BOX = Source(
+        "m2", "M2", "M2Box", "m2box.app", SourceKind.HTML,
+        searchPath = "/search?q=",
+        detailPaths = listOf("/detail/"),
+        verified = true
+    )
+
     /** Fuentes activas. */
-    val all: List<Source> = listOf(PELISPLUS) + HTML_SOURCES + listOf(LATANIME, TIOANIME, PLUTO)
+    val all: List<Source> = listOf(PELISPLUS) + HTML_SOURCES + listOf(LATANIME, TIOANIME, PLUTO, M2BOX)
 
     /** Páginas que de verdad se consultan al buscar (verificadas). */
     val searchable: List<Source> = all.filter { it.enabled && it.verified }

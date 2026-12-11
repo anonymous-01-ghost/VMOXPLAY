@@ -64,6 +64,7 @@ import coil.load
 import com.appsmarttechnology.vmoxplay.data.CatalogApi
 import com.appsmarttechnology.vmoxplay.data.SearchResult
 import com.appsmarttechnology.vmoxplay.data.catalog.HtmlSourceEngine
+import com.appsmarttechnology.vmoxplay.data.catalog.M2BoxClient
 import com.appsmarttechnology.vmoxplay.data.catalog.Source
 import com.appsmarttechnology.vmoxplay.data.catalog.SourceKind
 import com.appsmarttechnology.vmoxplay.data.catalog.SourceRegistry
@@ -1427,6 +1428,12 @@ class PlayerActivity : AppCompatActivity() {
             return
         }
 
+        // M2Box: ficha por API y reproducción del primer episodio en MP4.
+        if (activeSource != null && activeSource.id == "m2") {
+            loadM2Source(activeSource)
+            return
+        }
+
         // Animes (LAT/TIO): se elige episodio y se reproduce en el player nativo.
         if (activeSource != null && (activeSource.id == "lat" || activeSource.id == "tio")) {
             loadAnimeSource(activeSource)
@@ -1477,6 +1484,42 @@ class PlayerActivity : AppCompatActivity() {
     }
 
     /** Resuelve y reproduce un enlace de una fuente HTML (pelisplusto, icuevana3, cuevana3v). */
+    /** M2Box: API de ficha + reproducción (MP4 firmado) del primer episodio. */
+    private fun loadM2Source(source: Source) {
+        val detailPath = pageUrl.substringAfter("/detail/", "").substringBefore('?')
+        if (detailPath.isBlank()) {
+            fail("Enlace de M2Box no válido.")
+            return
+        }
+        lifecycleScope.launch {
+            txtLoadingDetail.text = getString(R.string.loading_checking_source)
+            val detail = withContext(Dispatchers.IO) { M2BoxClient.detail(detailPath) }
+            if (detail == null) {
+                fail("No se pudo leer la ficha de M2Box.")
+                return@launch
+            }
+            lastLoadedUrl = pageUrl
+            txtLoadingDetail.text = "Buscando vídeo…"
+            val candidates = ArrayList<Pair<Int, Int>>()
+            detail.seasons.forEach { (se, maxEp) -> if (maxEp > 0) candidates += se to 1 }
+            candidates += 1 to 1
+            candidates += 0 to 0
+            var url: String? = null
+            for ((se, ep) in candidates.distinct()) {
+                url = withContext(Dispatchers.IO) {
+                    M2BoxClient.playUrl(detailPath, detail.subjectId, se, ep)
+                }
+                if (!url.isNullOrBlank()) break
+            }
+            if (url.isNullOrBlank()) {
+                fail("M2Box no entregó el vídeo (puede requerir cuenta o estar limitado).")
+                return@launch
+            }
+            Log.d(TAG, "M2: ${detail.title} -> ${url.take(110)}")
+            runOnUiThread { playNative(url, fallbackToSiteReferer = true) }
+        }
+    }
+
     private fun loadHtmlSource(source: Source) {
         // pelisplusto incrusta un MP4 de relleno (4 s); el stream real sale de su /play/.
         if (source.domain.contains("pelisplusto")) {

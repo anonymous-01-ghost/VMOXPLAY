@@ -18,6 +18,7 @@ import com.appsmarttechnology.vmoxplay.data.CatalogApi
 import com.appsmarttechnology.vmoxplay.data.SearchResult
 import com.appsmarttechnology.vmoxplay.data.SourceConfig
 import com.appsmarttechnology.vmoxplay.data.catalog.HtmlSourceEngine
+import com.appsmarttechnology.vmoxplay.data.catalog.M2BoxClient
 import com.appsmarttechnology.vmoxplay.data.catalog.PlutoEngine
 import com.appsmarttechnology.vmoxplay.data.catalog.SourceRegistry
 import com.appsmarttechnology.vmoxplay.ui.MovieAdapter
