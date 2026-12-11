@@ -12,7 +12,9 @@ import com.appsmarttechnology.vmoxplay.data.SearchResult
 
 /** Cuadrícula de resultados de búsqueda con póster, título y año. */
 class MovieAdapter(
-    private val onOpen: (SearchResult) -> Unit
+    private val onOpen: (SearchResult) -> Unit,
+    /** En las galerías por sección no hace falta la etiqueta de tipo. */
+    private val showKind: Boolean = true
 ) : RecyclerView.Adapter<MovieAdapter.MovieHolder>() {
 
     private val items = ArrayList<SearchResult>()
@@ -59,8 +61,10 @@ class MovieAdapter(
 
         fun bind(item: SearchResult) {
             title.text = item.title
-            meta.text = listOfNotNull(item.year, item.kind).joinToString(" · ")
+            meta.text = listOfNotNull(item.year, if (showKind) item.kind else null)
+                .joinToString(" · ")
             kind.text = item.kind
+            kind.visibility = if (showKind) View.VISIBLE else View.GONE
             source.text = item.sourceLabel
             source.visibility = if (item.sourceLabel.isNullOrBlank()) View.GONE else View.VISIBLE
             poster.load(item.posterUrl) {

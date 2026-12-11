@@ -70,7 +70,7 @@ class CatalogActivity : AppCompatActivity() {
 
         val recycler = findViewById<RecyclerView>(R.id.recyclerCatalog)
         recycler.layoutManager = GridLayoutManager(this, 3)
-        adapter = MovieAdapter(::openDetail)
+        adapter = MovieAdapter(::openDetail, showKind = false)
         recycler.adapter = adapter
 
         recycler.addOnScrollListener(object : RecyclerView.OnScrollListener() {
