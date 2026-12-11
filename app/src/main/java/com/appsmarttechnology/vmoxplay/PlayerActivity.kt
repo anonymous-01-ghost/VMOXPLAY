@@ -1838,6 +1838,7 @@ class PlayerActivity : AppCompatActivity() {
             clickPlutoPlay(attempt + 1)
         }, 3_000)
 
+    }
     /** Pide a la página (mismo origen y cookies) la URL real del vídeo. */
     private fun requestPlutoStream(attempt: Int) {
         if (videoFound || isFinishing || isDestroyed || attempt > 6) return
