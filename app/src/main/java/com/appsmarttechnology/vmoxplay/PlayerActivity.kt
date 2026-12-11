@@ -1837,23 +1837,6 @@ class PlayerActivity : AppCompatActivity() {
             }
             clickPlutoPlay(attempt + 1)
         }, 3_000)
-    }
-
-    /** Muestra el WebView a pantalla completa (el player de la página se ve ahí). */
-    private fun revealWebPlayer() {
-        runCatching {
-            webView.alpha = 1f
-            val params = webView.layoutParams ?: return@runCatching
-            params.width = android.view.ViewGroup.LayoutParams.MATCH_PARENT
-            params.height = android.view.ViewGroup.LayoutParams.MATCH_PARENT
-            webView.layoutParams = params
-            webView.bringToFront()
-        }
-        playerView.visibility = View.GONE
-        playerTools.visibility = View.GONE
-        loadingPanel.visibility = View.GONE
-        errorPanel.visibility = View.GONE
-    }
 
     /** Pide a la página (mismo origen y cookies) la URL real del vídeo. */
     private fun requestPlutoStream(attempt: Int) {
