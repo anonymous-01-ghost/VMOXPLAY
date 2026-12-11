@@ -654,8 +654,8 @@ class MainActivity : AppCompatActivity() {
         val sourceId = result.sourceId
         val source = SourceRegistry.byId(sourceId)
         if (source != null && source.kind == SourceKind.HTML) {
-            // Animes (LAT/TIO): misma ficha que P1, con temporadas y episodios.
-            if (source.id == "lat" || source.id == "tio" || source.id == "m2") {
+            // Misma estructura para TODAS las fuentes con ficha: ficha -> reproductor.
+            if (source.id != SourceRegistry.PLUTO.id) {
                 val detail = Intent(this, DetailActivity::class.java)
                     .putExtra(DetailActivity.EXTRA_PAGE_URL, result.pageUrl)
                     .putExtra(DetailActivity.EXTRA_TITLE, result.title)
@@ -664,7 +664,7 @@ class MainActivity : AppCompatActivity() {
                 startActivity(detail)
                 return
             }
-            // Otras páginas HTML: directo al reproductor nativo.
+            // Pluto: su player necesita interacción en su web, se abre en el reproductor-web.
             val intent = Intent(this, PlayerActivity::class.java)
                 .putExtra(PlayerActivity.EXTRA_PAGE_URL, result.pageUrl)
                 .putExtra(PlayerActivity.EXTRA_TITLE, result.title)
