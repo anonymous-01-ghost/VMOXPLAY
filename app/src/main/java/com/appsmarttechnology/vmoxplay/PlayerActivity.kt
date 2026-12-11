@@ -1519,7 +1519,13 @@ class PlayerActivity : AppCompatActivity() {
                 return@launch
             }
             Log.d(TAG, "M2: ${detail.title} -> ${url.take(110)}")
-            runOnUiThread { playNative(url, fallbackToSiteReferer = true) }
+            runOnUiThread {
+                // Igual que las demás fuentes: se quita el panel de búsqueda antes
+                // de arrancar el reproductor nativo.
+                loadingPanel.visibility = View.GONE
+                errorPanel.visibility = View.GONE
+                playNative(url, fallbackToSiteReferer = true)
+            }
         }
     }
 
