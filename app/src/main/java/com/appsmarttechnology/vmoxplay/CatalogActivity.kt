@@ -312,8 +312,16 @@ class CatalogActivity : AppCompatActivity() {
                 collected += items.filter { it.genreSlugs.contains(m2Genre) }
                 page += 1
             }
-            android.util.Log.d("VMOXCat", "M2 género $slug($m2Genre): ${collected.size}")
-            loaded += collected
+            // En Películas/Series no se cuelan películas de anime (M2 las etiqueta como Anime).
+            val filtered = if (kind == "movie" || kind == "serie") {
+                collected.filter { item ->
+                    !item.genreSlugs.contains("anime") && !ANIME_TITLE.containsMatchIn(item.title)
+                }
+            } else {
+                collected
+            }
+            android.util.Log.d("VMOXCat", "M2 género $slug($m2Genre): ${filtered.size}/${collected.size}")
+            loaded += filtered
             adapter.submit(loaded)
         }
     }
