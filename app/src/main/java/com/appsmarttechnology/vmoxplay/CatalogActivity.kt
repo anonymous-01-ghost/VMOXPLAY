@@ -347,16 +347,29 @@ class CatalogActivity : AppCompatActivity() {
         loading = true
         progress.visibility = View.VISIBLE
         lifecycleScope.launch {
+            // Se combina el catálogo de P1 con la categoría equivalente de M2Box.
             val catalogPage = withContext(Dispatchers.IO) {
                 runCatching { CatalogApi.list(kind, page) }.getOrNull()
             }
+            val m2Items = withContext(Dispatchers.IO) {
+                runCatching { M2BoxClient.category(m2Category(kind), page) }.getOrDefault(emptyList())
+            }
             loading = false
             progress.visibility = View.GONE
-            if (catalogPage == null) return@launch
-            loaded += catalogPage.items.filter { kindMatches(it.kind, kind) }
+            val p1Items = catalogPage?.items?.filter { kindMatches(it.kind, kind) }.orEmpty()
+            val m2Filtered = m2Items.filter { kindMatches(it.kind, kind) }
+            loaded += p1Items + m2Filtered
             adapter.submit(loaded)
-            nextPage = catalogPage.nextPage
+            nextPage = catalogPage?.nextPage
+                ?: if (m2Items.isNotEmpty() && page < 30) page + 1 else null
         }
+    }
+
+    /** Categoría de M2Box equivalente a cada sección. */
+    private fun m2Category(section: String): String = when (section) {
+        "movie" -> "movies"
+        "anime" -> "animation"
+        else -> "tv-series"
     }
 
     private fun applyFilter() {

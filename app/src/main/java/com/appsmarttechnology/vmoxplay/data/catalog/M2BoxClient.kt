@@ -141,7 +141,14 @@ object M2BoxClient {
             // Se descartan fichas de relleno (K-Pop, niños, música…).
             if (JUNK_GENRE.containsMatchIn(genre)) continue
             if (JUNK_TITLE.containsMatchIn(title)) continue
-            buildResult(title, slug, cover, genre, type, null)?.let { out += it }
+            // La categoría manda sobre el tipo: /animation es anime aunque venga como serie.
+            val forcedKind = when (category) {
+                "movies" -> "Película"
+                "tv-series" -> "Serie"
+                "animation" -> "Anime"
+                else -> null
+            }
+            buildResult(title, slug, cover, genre, type, null, forcedKind)?.let { out += it }
         }
         out
     }
@@ -209,7 +216,8 @@ object M2BoxClient {
         cover: String?,
         genre: String,
         type: Int,
-        year: String?
+        year: String?,
+        forcedKind: String? = null
     ): SearchResult? {
         if (title.isBlank() || slug.isBlank()) return null
         return SearchResult(
@@ -217,7 +225,7 @@ object M2BoxClient {
             pageUrl = "$HOST/detail/$slug",
             posterUrl = cover?.takeIf { it.startsWith("http") },
             year = year,
-            kind = kindOf(type, genre),
+            kind = forcedKind ?: kindOf(type, genre),
             sourceId = "m2",
             sourceLabel = "M2"
         )
