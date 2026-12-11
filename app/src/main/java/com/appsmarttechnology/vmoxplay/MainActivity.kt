@@ -655,7 +655,7 @@ class MainActivity : AppCompatActivity() {
         val source = SourceRegistry.byId(sourceId)
         if (source != null && source.kind == SourceKind.HTML) {
             // Animes (LAT/TIO): misma ficha que P1, con temporadas y episodios.
-            if (source.id == "lat" || source.id == "tio") {
+            if (source.id == "lat" || source.id == "tio" || source.id == "m2") {
                 val detail = Intent(this, DetailActivity::class.java)
                     .putExtra(DetailActivity.EXTRA_PAGE_URL, result.pageUrl)
                     .putExtra(DetailActivity.EXTRA_TITLE, result.title)

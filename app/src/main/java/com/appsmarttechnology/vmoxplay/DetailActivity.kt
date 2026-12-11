@@ -20,6 +20,7 @@ import coil.load
 import com.appsmarttechnology.vmoxplay.data.CastMember
 import com.appsmarttechnology.vmoxplay.data.CatalogApi
 import com.appsmarttechnology.vmoxplay.data.catalog.HtmlDetailLoader
+import com.appsmarttechnology.vmoxplay.data.catalog.M2BoxClient
 import com.appsmarttechnology.vmoxplay.data.catalog.Source
 import com.appsmarttechnology.vmoxplay.data.EpisodeItem
 import com.appsmarttechnology.vmoxplay.data.FavoriteEntry
@@ -142,6 +143,10 @@ class DetailActivity : AppCompatActivity() {
 
     /** Ficha genérica (anime HTML): mismos componentes que la ficha de P1. */
     private fun bindGeneric(source: Source) {
+        if (source.id == "m2") {
+            bindM2(source)
+            return
+        }
         lifecycleScope.launch {
             val data = withContext(Dispatchers.IO) {
                 runCatching { HtmlDetailLoader.load(source, pageUrl) }.getOrNull()
@@ -157,6 +162,62 @@ class DetailActivity : AppCompatActivity() {
             bind(data.details)
             buildSeasons(data.details)
             renderEpisodes(data.episodes)
+        }
+    }
+
+    /** Ficha de M2Box: temporadas y episodios desde su API. */
+    private fun bindM2(source: Source) {
+        val detailPath = pageUrl.substringAfter("/detail/", "").substringBefore('?')
+        lifecycleScope.launch {
+            val data = withContext(Dispatchers.IO) { M2BoxClient.detail(detailPath) }
+            if (data == null) {
+                finish()
+                return@launch
+            }
+            val episodes = ArrayList<EpisodeItem>()
+            data.seasons.forEach { (se, maxEp) ->
+                for (ep in 1..maxEp) {
+                    episodes += EpisodeItem(
+                        season = se,
+                        number = ep,
+                        title = "Episodio $ep",
+                        overview = null,
+                        runtimeMinutes = null,
+                        stillUrl = null,
+                        playerUrl = null,
+                        playable = true,
+                        key = "$pageUrl?se=$se&ep=$ep"
+                    )
+                }
+            }
+            genericEpisodes = episodes
+            details = TitleDetails(
+                key = pageUrl,
+                kind = if (data.kind == "Película") "pelicula" else "serie",
+                title = data.title,
+                overview = data.overview,
+                year = data.year,
+                runtimeMinutes = null,
+                rating = null,
+                posterUrl = data.posterUrl,
+                backdropUrl = null,
+                genres = emptyList(),
+                cast = emptyList<CastMember>(),
+                seasons = data.seasons.map { (se, count) ->
+                    com.appsmarttechnology.vmoxplay.data.SeasonInfo(
+                        number = se,
+                        name = "Temporada $se",
+                        episodeCount = count,
+                        posterUrl = data.posterUrl
+                    )
+                },
+                episodeItemId = null
+            )
+            detailProgress.isVisible = false
+            txtDetailError.isVisible = false
+            bind(details!!)
+            buildSeasons(details!!)
+            renderEpisodes(episodes)
         }
     }
 
@@ -432,9 +493,12 @@ class DetailActivity : AppCompatActivity() {
                 !episode?.playerUrl.isNullOrBlank() -> episode.playerUrl.orEmpty()
             else -> pageUrl
         }
+        val sourceObj = com.appsmarttechnology.vmoxplay.data.catalog.SourceRegistry.byId(sourceId)
         val intent = Intent(this, PlayerActivity::class.java)
             .putExtra(PlayerActivity.EXTRA_PAGE_URL, effectivePageUrl)
             .putExtra(PlayerActivity.EXTRA_SOURCE_ID, sourceId.orEmpty())
+            .putExtra("m2se", if (sourceObj?.id == "m2") episode?.season ?: 0 else 0)
+            .putExtra("m2ep", if (sourceObj?.id == "m2") episode?.number ?: 0 else 0)
             .putExtra("skipEpisodePicker", source != null && effectivePageUrl.contains("/ver/"))
             .putExtra(PlayerActivity.EXTRA_HISTORY_KEY, historyKey)
             .putExtra(PlayerActivity.EXTRA_TITLE, title)

@@ -31,6 +31,11 @@ object M2BoxClient {
     /** Ficha usada solo para obtener el token de invitado. */
     private const val BOOTSTRAP_PATH = "skip-and-loafer-qlyrToMa"
 
+    /** UA de escritorio: el play de la API solo entrega streams si las cabeceras
+     *  parecen de un navegador real (sec-ch-ua, Sec-Fetch-*…). */
+    private const val DESKTOP_UA =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36"
+
     private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
@@ -54,13 +59,16 @@ object M2BoxClient {
     /** Busca en M2Box y clasifica cada ficha (película / serie / anime). */
     suspend fun search(query: String): List<SearchResult> = withContext(Dispatchers.IO) {
         val url = "$HOST/search?q=" + URLEncoder.encode(query, "UTF-8")
-        val html = getText(url) ?: return@withContext emptyList()
+        val html = getText(url)
+        android.util.Log.d("VMOXM2", "search html=${html?.length ?: -1} url=$url")
+        if (html == null) return@withContext emptyList()
         val paths = Regex("href=\"(/detail/[^\"]+)\"")
             .findAll(html)
             .map { it.groupValues[1] }
             .distinct()
             .take(12)
             .toList()
+        android.util.Log.d("VMOXM2", "paths=${paths.size}")
         if (paths.isEmpty()) return@withContext emptyList()
 
         // Se pide la ficha de cada resultado para conocer tipo y póster.
@@ -86,7 +94,9 @@ object M2BoxClient {
 
     /** Ficha real (con temporadas/episodios) desde la API. */
     suspend fun detail(detailPath: String): M2Detail? = withContext(Dispatchers.IO) {
-        val json = apiGet("$HOST/wefeed-h5api-bff/detail?detailPath=$detailPath") ?: return@withContext null
+        val json = apiGet("$HOST/wefeed-h5api-bff/detail?detailPath=$detailPath")
+        android.util.Log.d("VMOXM2", "detail $detailPath -> ${json != null}")
+        if (json == null) return@withContext null
         val data = json.optJSONObject("data") ?: return@withContext null
         val subject = data.optJSONObject("subject") ?: return@withContext null
         val title = subject.optString("title").ifBlank { return@withContext null }
@@ -123,8 +133,10 @@ object M2BoxClient {
     suspend fun playUrl(detailPath: String, subjectId: String, se: Int, ep: Int): String? =
         withContext(Dispatchers.IO) {
             val json = apiGet(
-                "$HOST/wefeed-h5api-bff/subject/play?subjectId=$subjectId&se=$se&ep=$ep&detailPath=$detailPath"
+                "$HOST/wefeed-h5api-bff/subject/play?subjectId=$subjectId&se=$se&ep=$ep&detailPath=$detailPath",
+                referer = "$HOST/player/$detailPath?ep=$ep&se=$se"
             ) ?: return@withContext null
+            android.util.Log.d("VMOXM2", "play json=${json.toString().take(160)}")
             val streams: JSONArray = json.optJSONObject("data")?.optJSONArray("streams") ?: return@withContext null
             if (streams.length() == 0) return@withContext null
             var best: JSONObject? = null
@@ -165,19 +177,24 @@ object M2BoxClient {
 
     // ---------------------------------------------------------------------
 
-    private suspend fun apiGet(url: String): JSONObject? = withContext(Dispatchers.IO) {
+    private suspend fun apiGet(url: String, referer: String = "$HOST/"): JSONObject? = withContext(Dispatchers.IO) {
         runCatching {
             val bearer = ensureToken() ?: return@withContext null
             val request = Request.Builder()
                 .url(url)
-                .header("User-Agent", SourceConfig.USER_AGENT)
+                .header("User-Agent", DESKTOP_UA)
                 .header("Accept", "application/json, text/plain, */*")
                 .header("Accept-Language", "es-419,es;q=0.9,en;q=0.8")
-                .header("Content-Type", "application/json")
-                .header("Referer", "$HOST/")
                 .header("Origin", HOST)
+                .header("Referer", referer)
                 .header("X-Client-Info", "{\"timezone\":\"America/Lima\"}")
                 .header("X-Request-Lang", "es")
+                .header("sec-ch-ua", "\"Chromium\";v=\"158\", \"Not.A/Brand\";v=\"24\", \"Google Chrome\";v=\"158\"")
+                .header("sec-ch-ua-mobile", "?0")
+                .header("sec-ch-ua-platform", "\"Windows\"")
+                .header("Sec-Fetch-Site", "same-origin")
+                .header("Sec-Fetch-Mode", "cors")
+                .header("Sec-Fetch-Dest", "empty")
                 .header("Authorization", "Bearer $bearer")
                 .build()
             client.newCall(request).execute().use { response ->

@@ -1500,7 +1500,10 @@ class PlayerActivity : AppCompatActivity() {
             }
             lastLoadedUrl = pageUrl
             txtLoadingDetail.text = "Buscando vídeo…"
+                val extraSe = intent.getIntExtra("m2se", 0)
+            val extraEp = intent.getIntExtra("m2ep", 0)
             val candidates = ArrayList<Pair<Int, Int>>()
+            if (extraSe > 0 && extraEp > 0) candidates += extraSe to extraEp
             detail.seasons.forEach { (se, maxEp) -> if (maxEp > 0) candidates += se to 1 }
             candidates += 1 to 1
             candidates += 0 to 0

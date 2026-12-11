@@ -140,6 +140,10 @@ class CatalogActivity : AppCompatActivity() {
                             runCatching {
                                 if (source.id == SourceRegistry.PLUTO.id) {
                                     PlutoEngine.search(source, query)
+                                } else if (source.id == "m2") {
+                                    val m2 = M2BoxClient.search(query)
+                                    android.util.Log.d("VMOXM2", "seccion: ${m2.size} resultados")
+                                    m2
                                 } else {
                                     HtmlSourceEngine.search(source, query)
                                 }
