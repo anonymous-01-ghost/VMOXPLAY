@@ -42,6 +42,8 @@ class CatalogActivity : AppCompatActivity() {
     private var genrePage: Int = 1
     private var genreHasMore: Boolean = true
     private var genreLoading: Boolean = false
+    private var doramaPage: Int = 1
+    private var doramaHasMore: Boolean = true
     private val loaded = ArrayList<SearchResult>()
     private val v3Client: OkHttpClient by lazy {
         OkHttpClient.Builder()
@@ -288,6 +290,32 @@ class CatalogActivity : AppCompatActivity() {
     }
 
     /** Carga la siguiente página del género elegido (taxonomía real de P1). */
+    /** Doramas: catálogo k-drama de M2Box (paginado). */
+    private fun loadDoramaNext() {
+        if (loading || !doramaHasMore) return
+        loading = true
+        progress.visibility = View.VISIBLE
+        lifecycleScope.launch {
+            val items = withContext(Dispatchers.IO) {
+                runCatching { M2BoxClient.category("k-drama", doramaPage) }.getOrDefault(emptyList())
+            }
+            loading = false
+            progress.visibility = View.GONE
+            loaded += items
+            adapter.submit(loaded)
+            doramaPage += 1
+            doramaHasMore = items.isNotEmpty() && doramaPage <= 30
+            if (loaded.isEmpty()) {
+                chipsContainer.removeAllViews()
+                chipsContainer.addView(TextView(this@CatalogActivity).apply {
+                    text = "No se pudieron cargar los doramas."
+                    setTextColor(ContextCompat.getColor(this@CatalogActivity, R.color.text_muted))
+                    textSize = 12f
+                })
+            }
+        }
+    }
+
     private fun loadGenreNext() {
         val slug = selectedGenre ?: return
         if (genreLoading || !genreHasMore) return
@@ -310,17 +338,8 @@ class CatalogActivity : AppCompatActivity() {
 
     private fun loadNext() {
         if (kind == "dorama") {
-            // P1 no tiene catálogo de doramas: se avisa y no se mezclan series.
-            progress.visibility = View.GONE
-            adapter.submit(emptyList())
-            nextPage = null
-            if (chipsContainer.childCount == 0) {
-                chipsContainer.addView(TextView(this).apply {
-                    text = "Sin doramas en el catálogo por ahora."
-                    setTextColor(androidx.core.content.ContextCompat.getColor(this@CatalogActivity, R.color.text_muted))
-                    textSize = 12f
-                })
-            }
+            // Los doramas vienen del catálogo k-drama de M2Box.
+            loadDoramaNext()
             return
         }
         if (loading) return

@@ -9,6 +9,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.appsmarttechnology.vmoxplay.data.CatalogApi
+import com.appsmarttechnology.vmoxplay.data.catalog.M2BoxClient
 import com.appsmarttechnology.vmoxplay.data.SearchResult
 import com.appsmarttechnology.vmoxplay.ui.MovieAdapter
 import kotlinx.coroutines.Dispatchers
@@ -73,10 +74,13 @@ class HomeActivity : AppCompatActivity() {
             row2.adapter = adapter2
 
             lifecycleScope.launch {
-                val page = withContext(Dispatchers.IO) {
-                    runCatching { CatalogApi.list(section.kind, 1) }.getOrNull()
+                val items = withContext(Dispatchers.IO) {
+                    if (section.kind == "dorama") {
+                        runCatching { M2BoxClient.category("k-drama", 1) }.getOrDefault(emptyList())
+                    } else {
+                        runCatching { CatalogApi.list(section.kind, 1) }.getOrNull()?.items ?: emptyList()
+                    }
                 }
-                val items = page?.items ?: return@launch
                 adapter1.submit(items.take(10))
                 adapter2.submit(items.drop(10).take(10))
             }
